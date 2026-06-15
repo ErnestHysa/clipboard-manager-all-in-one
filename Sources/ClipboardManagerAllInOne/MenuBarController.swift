@@ -24,6 +24,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onOpenSavedHistory: (() -> Void)?
     var onClearSavedHistory: (() -> Void)?
     var onClearAllData: (() -> Void)?
+    var onOpenPreferences: (() -> Void)?
 
     /// Snapshot of the last external app, refreshed by the coordinator.
     private var lastExternalAppName: String?
@@ -92,6 +93,18 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         savedHistoryItem.isEnabled = true
         savedHistoryItem.tag = MenuItemTags.openSavedHistory
         menu.addItem(savedHistoryItem)
+
+        // Preferences…
+        let prefsItem = NSMenuItem(
+            title: "Preferences\u{2026}",
+            action: #selector(openPreferences),
+            keyEquivalent: ","
+        )
+        prefsItem.target = self
+        prefsItem.keyEquivalentModifierMask = [.command]
+        prefsItem.isEnabled = true
+        prefsItem.tag = MenuItemTags.preferences
+        menu.addItem(prefsItem)
 
         menu.addItem(.separator())
 
@@ -414,6 +427,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onOpenSavedHistory?()
     }
 
+    @objc private func openPreferences() {
+        onOpenPreferences?()
+    }
+
     @objc private func clearSavedHistory() {
         onClearSavedHistory?()
     }
@@ -439,5 +456,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         static let savedCount = 107
         static let clearSavedHistory = 108
         static let clearAllData = 109
+        static let preferences = 110
     }
 }

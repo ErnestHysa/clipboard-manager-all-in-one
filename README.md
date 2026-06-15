@@ -35,7 +35,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 6.5)
+## Current Scope (Phase 7)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -54,6 +54,8 @@ swift build
 - SwiftData failure surface: "Saved History Unavailable" when store cannot initialize
 - Deduplication (same text copied twice is not added twice)
 - Global shortcut Cmd+Shift+V via Carbon
+- Lightweight Preferences window (General, Capture, Paste, Saved History, Privacy sections)
+- Launch at Login via SMAppService.mainApp (opt-in, off by default)
 
 ## Saved History
 
@@ -96,9 +98,7 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 - Image / PDF / blob capture
 - Rich text / HTML / URL capture
-- Preferences window
-- Launch at login
-- Shortcut recorder
+- Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
 - Notifications
 - Notarization / DMG distribution
 - Metal rendering
@@ -117,6 +117,30 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 - Excluded apps are skipped before clipboard contents are read.
 - Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
 - No networking code exists in the codebase.
+
+## Preferences
+
+Open **Preferences…** from the menu bar. The window has five sections:
+
+- **General** — Launch at Login toggle, shortcuts to Saved History and the Privacy Notice.
+- **Capture** — Capturing toggle (pause/resume), read-only session limit, Manage Excluded Apps, Clear Current Session.
+- **Paste** — Paste Mode picker (Copy Only / Automatic Paste), Accessibility status, and an "Enable Automatic Paste…" button that appears only when needed.
+- **Saved History** — saved item count, storage size, warning threshold, storage path, Open / Clear / Reveal in Finder.
+- **Privacy** — short privacy summary and Clear All Data.
+
+The Preferences window is intentionally lightweight. It exposes settings that already exist in the app — it does not add new product areas. No shortcut recorder, no collections, no iCloud sync.
+
+## Launch at Login
+
+Launch at Login is optional and off by default. Enable it from **Preferences → General → Launch at Login**.
+
+- Uses `SMAppService.mainApp` (the modern macOS 13+ API). The legacy `SMLoginItemSetEnabled` is not used.
+- `SMAppService` is the source of truth for the actual status. The toggle always reflects what macOS reports, not a cached value.
+- Launch at Login is never enabled automatically — not on first launch, not after Clear All Data.
+
+### Launch at Login does not work
+
+Launch at Login requires macOS to recognize the app as a registrable login item. An unsigned SwiftPM executable run directly from `.build/debug/` is often not recognized — `SMAppService` reports `.notFound` and the toggle shows an error. To test Launch at Login fully, run the app from the `.app` bundle produced by `./Scripts/build-app.sh`. A properly signed Developer ID build will register reliably.
 
 ## Automatic Paste / Accessibility
 
@@ -150,6 +174,12 @@ You can exclude specific apps from clipboard capture:
 
 **Cmd+Shift+V does not open the picker:**
 Another app may already own that shortcut. Open the menu bar item and check for "Shortcut unavailable". You can still open the picker from "Open Clipboard History" in the menu.
+
+**Launch at Login does not start the app:**
+Launch at Login may require a proper signed `.app` bundle. An unsigned SwiftPM executable run directly is often not recognized by macOS as a login item. Run the app from the `.app` bundle produced by `./Scripts/build-app.sh`. If the toggle shows an error in Preferences, that is `SMAppService` rejecting the registration — see the Launch at Login section above.
+
+**Automatic Paste does not paste automatically:**
+Accessibility permission may not be granted, or you may need to relaunch the app after granting it. See the Automatic Paste / Accessibility section below.
 
 **No items appear after copying:**
 - Make sure you have completed the first-launch privacy notice (check for "Complete Setup..." in the menu).
@@ -189,6 +219,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 5.5: Privacy onboarding and app exclusions
 - [x] Phase 6: Explicit saved history (SwiftData)
 - [x] Phase 6.5: Storage polish, reliability, and manual QA hardening
+- [x] Phase 7: Preferences window and Launch at Login
 
 ## Architecture
 

@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 6.5
+## 0. Implemented through Phase 7
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -48,20 +48,26 @@ contradicts this checklist, this section is authoritative.
 - [x] SwiftData failure surface: "Saved History Unavailable" + graceful save-failure feedback
 - [x] Saved history item-count warning (default 1000, non-blocking, no auto-prune)
 - [x] Session-saved-state reconciliation at startup (orphaned markers cleared, valid markers applied)
+- [x] Lightweight Preferences window (General, Capture, Paste, Saved History, Privacy sections)
+- [x] Launch at Login via `SMAppService.mainApp` (opt-in, off by default, modern API — no legacy `SMLoginItemSetEnabled`)
+- [x] Preferences menu item ("Preferences…") in the menu bar
+- [x] Accessibility status surfaced in Preferences (Available / Permission Needed), AX requested only on explicit user action
+- [x] Clear actions (session / saved / all-data) routed from Preferences through AppCoordinator — no duplicated destructive logic
+- [x] Storage status (count, size, path) shown in Preferences with "Reveal in Finder"
+- [x] `SettingsManager.launchAtLoginDesired` mirrors user intent; `SMAppService` remains source of truth
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
 - [ ] Rich text / HTML / URL capture
 - [ ] Multi-paste mode
-- [ ] Full preferences window
-- [ ] Launch at login
-- [ ] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
+- [ ] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V; no customization UI)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
 - [ ] Notarization / DMG distribution / Developer ID signing
 - [ ] Encryption at rest
 - [ ] Crash session restoration
 - [ ] Favorites, pins, collections, tags
 - [ ] Automatic pruning of saved history
+- [ ] Full app management UI beyond Saved History and Preferences
 
 **Key corrections from the aspirational V1 scope below:**
 - PasteMode default is `.copyOnly`, not `.pasteDirectly`.
@@ -100,9 +106,26 @@ contradicts this checklist, this section is authoritative.
 - Developer ID signing and DMG distribution are a future plan, not current
   MVP completion. The app currently builds as an unsigned SwiftPM executable
   bundled into a minimal `.app`.
+- **Launch at Login** uses `SMAppService.mainApp` and is opt-in only. It is
+  never enabled by default — not on first launch, not after Clear All Data.
+  `SMAppService` is the source of truth for the actual status; the
+  `SettingsManager.launchAtLoginDesired` UserDefaults key only mirrors the
+  user's intent and is never displayed in place of the real status.
+- **Launch at Login may not work for unsigned local builds.** `SMAppService`
+  may report `.notFound` for an unsigned SwiftPM executable run outside a
+  proper `.app` bundle. A signed Developer ID build is required for reliable
+  registration. This is documented in Preferences and the README.
+- **The Preferences window is lightweight.** It exposes settings that already
+  exist (capture toggle, paste mode, exclusions, storage, clear actions). It
+  does not add a shortcut recorder, collections, tags, iCloud sync, or any new
+  product area. There is no full app-management UI beyond Saved History and
+  Preferences.
+- **Accessibility is never requested on launch or just from opening
+  Preferences.** The AX prompt fires only when the user explicitly switches to
+  Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 7 (launch at login + lightweight preferences)
-or Phase 7 alt (manual QA / signing prep if approaching outside distribution).
+**Next recommended phase:** Phase 7.5 (manual QA + signing/notarization prep)
+or Phase 8 (shortcut customization) if QA is strong.
 
 ---
 
@@ -2427,7 +2450,48 @@ Out of scope for Phase 6:
 
 ## 19.6. Next Recommended Phase
 
-Phase 6.5: storage polish and manual QA, or Phase 7: launch at login + lightweight preferences.
+Phase 7.5: manual QA + signing/notarization prep, or Phase 8: shortcut
+customization if QA is strong. Launch at login and lightweight Preferences
+are now implemented (Phase 7).
+
+---
+
+## 19.7. Phase 7 Status — Implemented
+
+### Phase 7: Preferences Window and Launch at Login
+
+**Status: COMPLETE.** Implemented as described with the following decisions:
+
+1. `LoginItemManager` wraps `SMAppService.mainApp` (macOS 13+). The legacy
+   `SMLoginItemSetEnabled` API is not used.
+2. Launch at Login is opt-in and off by default. It is never enabled
+   automatically — not on first launch, not after Clear All Data.
+3. `SMAppService` is the source of truth for the actual status. The
+   `SettingsManager.launchAtLoginDesired` UserDefaults key mirrors the user's
+   intent but is never displayed in place of the real status.
+4. If registration fails (e.g. unsigned executable not recognized by macOS),
+   `LoginItemError.registrationFailed` carries a user-facing message shown
+   inline in Preferences. The app never crashes.
+5. The Preferences window is a single scrolling SwiftUI view hosted in an
+   `NSWindow`, with five sections: General, Capture, Paste, Saved History,
+   Privacy. It exposes settings that already exist — it adds no new product
+   areas.
+6. All destructive actions (clear session / saved / all-data) from Preferences
+   route through `AppCoordinator` via an `AppPreferencesActions` bridge. No
+   destructive logic is duplicated in the Preferences view.
+7. Accessibility is never requested on launch or just from opening Preferences.
+   The AX prompt fires only when the user explicitly switches to Automatic
+   Paste or clicks "Enable Automatic Paste…".
+8. `resetAllSettings()` now also resets `savedHistoryWarningItemCount` (previously
+   omitted) and `launchAtLoginDesired`. It does not unregister the login item —
+   that stays consistent with `SMAppService` as source of truth.
+
+Out of scope for Phase 7:
+- Shortcut recorder (shortcut remains hardcoded to Cmd+Shift+V).
+- Collections, tags, favorites, iCloud sync.
+- Image / PDF / blob / rich text capture.
+- Signing / notarization / DMG packaging.
+- Full app-management UI beyond Saved History and Preferences.
 
 ---
 

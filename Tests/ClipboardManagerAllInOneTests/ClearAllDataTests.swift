@@ -75,6 +75,49 @@ final class ClearAllDataTests: XCTestCase {
         XCTAssertFalse(settings2.isPaused)
     }
 
+    // MARK: - Launch at Login desired-state mirror (Phase 7)
+
+    func testLaunchAtLoginDesiredDefaultsFalse() {
+        let defaults = UserDefaults(suiteName: "test-lai-default-\(UUID().uuidString)")!
+        let settings = SettingsManager(defaults: defaults)
+
+        XCTAssertFalse(settings.launchAtLoginDesired)
+    }
+
+    func testLaunchAtLoginDesiredPersists() {
+        let suite = "test-lai-persist-\(UUID().uuidString)"
+        let defaults1 = UserDefaults(suiteName: suite)!
+        let settings1 = SettingsManager(defaults: defaults1)
+        settings1.launchAtLoginDesired = true
+
+        let defaults2 = UserDefaults(suiteName: suite)!
+        let settings2 = SettingsManager(defaults: defaults2)
+
+        XCTAssertTrue(settings2.launchAtLoginDesired)
+    }
+
+    func testResetClearsLaunchAtLoginDesired() {
+        let defaults = UserDefaults(suiteName: "test-lai-reset-\(UUID().uuidString)")!
+        let settings = SettingsManager(defaults: defaults)
+        settings.launchAtLoginDesired = true
+
+        settings.resetAllSettings()
+
+        XCTAssertFalse(settings.launchAtLoginDesired)
+    }
+
+    // MARK: - Warning threshold reset (Phase 7 fix)
+
+    func testResetRestoresDefaultWarningThreshold() {
+        let defaults = UserDefaults(suiteName: "test-warn-reset-\(UUID().uuidString)")!
+        let settings = SettingsManager(defaults: defaults)
+        settings.savedHistoryWarningItemCount = 50
+
+        settings.resetAllSettings()
+
+        XCTAssertEqual(settings.savedHistoryWarningItemCount, 1000)
+    }
+
     // MARK: - Onboarding Reset
 
     func testResetClearsOnboardingAcknowledgement() {

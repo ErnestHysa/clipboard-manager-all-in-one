@@ -1,0 +1,214 @@
+import SwiftUI
+
+/// Lightweight Preferences window content.
+///
+/// A single scrolling view with five sections (General, Capture, Paste,
+/// Saved History, Privacy). Reads its state from `PreferencesViewModel` and
+/// routes every mutation through callbacks — no destructive logic lives here.
+///
+/// The view intentionally mirrors the macOS Settings look (grouped sections
+/// on the system background) without pulling in any third-party dependencies.
+struct PreferencesView: View {
+
+    @ObservedObject var viewModel: PreferencesViewModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                generalSection
+                captureSection
+                pasteSection
+                savedHistorySection
+                privacySection
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minWidth: 520, minHeight: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - General
+
+    private var generalSection: some View {
+        sectionContainer(title: "General") {
+            Toggle(isOn: Binding(
+                get: { viewModel.launchAtLoginEnabled },
+                set: { viewModel.setLaunchAtLogin($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Launch at Login")
+                    Text("Start the app automatically when you log in. Optional.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let error = viewModel.launchAtLoginError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
+            Button("Open Privacy Notice\u{2026}") { viewModel.openPrivacyNotice() }
+        }
+    }
+
+    // MARK: - Capture
+
+    private var captureSection: some View {
+        sectionContainer(title: "Capture") {
+            Toggle(isOn: Binding(
+                get: { viewModel.isCapturing },
+                set: { viewModel.setCapturing($0) }
+            )) {
+                Text(viewModel.isCapturing ? "Capturing" : "Paused")
+            }
+
+            Label(viewModel.sessionLimitLabel, systemImage: "list.number")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            Button("Manage Excluded Apps\u{2026}") { viewModel.manageExcludedApps() }
+            Button("Clear Current Session\u{2026}", role: .destructive) {
+                viewModel.clearCurrentSession()
+            }
+        }
+    }
+
+    // MARK: - Paste
+
+    private var pasteSection: some View {
+        sectionContainer(title: "Paste") {
+            Picker("Paste Mode", selection: Binding(
+                get: { viewModel.pasteMode },
+                set: { viewModel.selectPasteMode($0) }
+            )) {
+                Text(PasteMode.copyOnly.displayName).tag(PasteMode.copyOnly)
+                Text(PasteMode.pasteDirectly.displayName).tag(PasteMode.pasteDirectly)
+            }
+            .pickerStyle(.radioGroup)
+
+            Divider()
+
+            Label(viewModel.automaticPasteStatusText, systemImage: axStatusIcon)
+                .font(.callout)
+                .foregroundStyle(viewModel.axTrusted ? .green : .orange)
+
+            Text(viewModel.pasteModeHelpText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if viewModel.showsAccessibilityAction {
+                Button(viewModel.accessibilityActionButtonLabel) {
+                    viewModel.openAccessibilitySettings()
+                }
+            }
+        }
+    }
+
+    // MARK: - Saved History
+
+    private var savedHistorySection: some View {
+        sectionContainer(title: "Saved History") {
+            row(label: "Saved items", value: viewModel.savedCountLabel)
+            row(label: "Storage size", value: viewModel.savedStorageLabel)
+            Label(viewModel.savedHistoryThresholdLabel, systemImage: "exclamationmark.bubble")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if viewModel.savedHistoryAvailable {
+                Text(viewModel.savedHistoryStorePath)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
+                .disabled(!viewModel.savedHistoryAvailable)
+            Button("Clear Saved History\u{2026}", role: .destructive) {
+                viewModel.clearSavedHistory()
+            }
+            .disabled(!viewModel.savedHistoryAvailable)
+
+            Button("Reveal Storage in Finder") { revealStorageInFinder() }
+                .disabled(!viewModel.savedHistoryAvailable)
+        }
+    }
+
+    // MARK: - Privacy
+
+    private var privacySection: some View {
+        sectionContainer(title: "Privacy") {
+            VStack(alignment: .leading, spacing: 6) {
+                privacyBullet("Current session is memory-only and clears on quit.")
+                privacyBullet("Saved history is explicit-save only.")
+                privacyBullet("Saved history is stored locally on disk.")
+                privacyBullet("No networking, analytics, or telemetry.")
+                privacyBullet("No secure deletion guarantee.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+
+            Divider()
+
+            Button("Clear All Data\u{2026}", role: .destructive) {
+                viewModel.clearAllData()
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func sectionContainer<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 8) {
+                content()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func row(label: String, value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).monospacedDigit()
+        }
+        .font(.callout)
+    }
+
+    private func privacyBullet(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("\u{2022}")
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var axStatusIcon: String {
+        viewModel.axTrusted ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
+    }
+
+    private func revealStorageInFinder() {
+        let url = URL(fileURLWithPath: viewModel.savedHistoryStorePath)
+            .deletingLastPathComponent()
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}

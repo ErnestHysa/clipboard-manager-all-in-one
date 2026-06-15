@@ -61,6 +61,20 @@ final class SettingsManager {
         count >= savedHistoryWarningItemCount
     }
 
+    // MARK: - Launch at Login (desired state mirror)
+
+    /// The user's desired launch-at-login state, mirrored in UserDefaults.
+    ///
+    /// `SMAppService.mainApp` is the source of truth for the actual status.
+    /// This value only records intent — it is useful when macOS reports
+    /// `.requiresApproval` or registration fails, so the app can remember
+    /// what the user wanted. The Preferences UI must always display the value
+    /// reported by `LoginItemManager.isEnabled`, not this mirror.
+    var launchAtLoginDesired: Bool {
+        get { defaults.bool(forKey: Keys.launchAtLoginDesired) }
+        set { defaults.set(newValue, forKey: Keys.launchAtLoginDesired) }
+    }
+
     // MARK: - App Exclusions
 
     /// Bundle identifiers excluded from clipboard capture.
@@ -101,13 +115,17 @@ final class SettingsManager {
 
     /// Reset all app-specific settings to defaults. Called by "Clear All Data".
     /// Does NOT touch the SwiftData store files — record deletion is handled
-    /// separately by SavedHistoryStore.clearAll().
+    /// separately by SavedHistoryStore.clearAll(). Also does NOT unregister
+    /// the launch-at-login item — that is handled by LoginItemManager so the
+    /// SMAppService source of truth stays consistent.
     func resetAllSettings() {
         for key in [
             Keys.isPaused,
             Keys.sessionHistoryLimit,
             Keys.pasteMode,
             Keys.excludedBundleIdentifiers,
+            Keys.savedHistoryWarningItemCount,
+            Keys.launchAtLoginDesired,
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -119,5 +137,6 @@ final class SettingsManager {
         static let pasteMode = "pasteMode"
         static let excludedBundleIdentifiers = "excludedBundleIdentifiers"
         static let savedHistoryWarningItemCount = "savedHistoryWarningItemCount"
+        static let launchAtLoginDesired = "launchAtLoginDesired"
     }
 }

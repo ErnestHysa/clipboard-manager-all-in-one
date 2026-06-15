@@ -20,6 +20,7 @@ final class AppCoordinator {
     private var onboardingController: OnboardingWindowController?
     private var excludedAppsController: ExcludedAppsWindowController?
     private var savedHistoryController: SavedHistoryWindowController?
+    private var preferencesController: PreferencesWindowController?
     private var activeAppTracker: ActiveApplicationTracker?
 
     /// The app that was frontmost before the Quick Switcher appeared.
@@ -37,6 +38,7 @@ final class AppCoordinator {
         setupSavedStore()
         setupSessionStore()
         setupMenuBar()
+        setupPreferencesActions()
         setupClipboardMonitor()
         setupShortcut()
         setupPanel()
@@ -126,6 +128,9 @@ final class AppCoordinator {
         controller.onClearAllData = { [weak self] in
             self?.clearAllData()
         }
+        controller.onOpenPreferences = { [weak self] in
+            self?.showPreferences()
+        }
         controller.onQuit = {
             NSApp.terminate(nil)
         }
@@ -134,6 +139,36 @@ final class AppCoordinator {
         controller.updateSavedAvailability(savedStore.isAvailable)
         controller.refreshPasteModeMenu()
         self.menuBarController = controller
+    }
+
+    // MARK: - Preferences (Phase 7)
+
+    /// Install the bridge closures that `PreferencesWindowController` invokes.
+    /// Routing through `AppPreferencesActions` lets the preferences view model
+    /// trigger coordinator-owned actions (clear session/saved/all-data, open
+    /// windows) without holding a reference to the coordinator — keeping the
+    /// controller testable in isolation and avoiding retain cycles.
+    private func setupPreferencesActions() {
+        let actions = AppPreferencesActions.shared
+        actions.clearSession = { [weak self] in self?.clearSession() }
+        actions.clearSavedHistory = { [weak self] in self?.clearSavedHistory() }
+        actions.clearAllData = { [weak self] in self?.clearAllData() }
+        actions.openSavedHistory = { [weak self] in self?.showSavedHistory(query: nil) }
+        actions.openPrivacyNotice = { [weak self] in self?.showPrivacyNotice() }
+        actions.manageExcludedApps = { [weak self] in self?.showExcludedAppsWindow() }
+        actions.pasteModeChanged = { [weak self] in self?.menuBarController?.refreshPasteModeMenu() }
+        actions.capturingChanged = { [weak self] in self?.menuBarController?.refreshPauseLabel() }
+    }
+
+    /// Show the Preferences window. Brings the existing window forward if open.
+    private func showPreferences() {
+        if preferencesController == nil {
+            preferencesController = PreferencesWindowController(
+                settings: settings,
+                savedStore: savedStore
+            )
+        }
+        preferencesController?.show(sessionItemCount: sessionStore.count)
     }
 
     /// Creates the ClipboardMonitor and wires its capture callback, but does
@@ -460,6 +495,9 @@ final class AppCoordinator {
 
         // Close the Saved History window if open.
         savedHistoryController?.closeWindow()
+        // Close the Preferences window if open — its view model holds stale
+        // counts and the destructive action has just completed.
+        preferencesController?.closeWindow()
 
         // Refresh menu to reflect reset state.
         menuBarController?.refreshPasteModeMenu()

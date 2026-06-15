@@ -434,3 +434,69 @@ Note: This is listed as a manual/edge-case TODO because reliably corrupting the 
 - [ ] Copy-only still works (no CGEvent posted)
 - [ ] Automatic Paste still falls back when AX missing
 - [ ] Automatic Paste still works when AX granted
+
+## Phase 7 Manual QA
+
+### Preferences Window
+
+- [ ] Open the menu bar item and click "Preferences…" — window appears
+- [ ] Close the window, reopen from "Preferences…" — comes back
+- [ ] Open Preferences, then click "Preferences…" again — existing window comes forward (no duplicate)
+- [ ] All five sections are visible: General, Capture, Paste, Saved History, Privacy
+- [ ] Window is resizable between 520x520 and 720x800
+
+### Launch at Login
+
+- [ ] Open Preferences, toggle "Launch at Login" on
+- [ ] Quit the app
+- [ ] Log out and back in (or restart) — confirm the app starts automatically
+- [ ] Open Preferences, toggle "Launch at Login" off
+- [ ] Confirm the toggle reflects the actual off state after reopening Preferences
+- [ ] Note: Launch at Login may require a properly signed .app bundle to register reliably. An unsigned SwiftPM executable run directly may report "Not available (app not recognized as a login item)". This is expected for local dev builds.
+
+### Capture Settings
+
+- [ ] In Preferences > Capture, toggle capturing off ("Paused")
+- [ ] Copy text in another app — confirm it is NOT captured
+- [ ] Toggle capturing back on ("Capturing")
+- [ ] Copy text — confirm it IS captured
+- [ ] Confirm the menu bar label updates to match (Pause Capture / Resume Capture)
+- [ ] "Manage Excluded Apps…" opens the Excluded Apps window
+- [ ] "Clear Current Session…" shows the confirmation alert
+
+### Paste Settings
+
+- [ ] In Preferences > Paste, switch to "Copy Only"
+- [ ] Confirm the menu bar reflects "Paste Mode: Copy Only"
+- [ ] Switch to "Automatic Paste"
+- [ ] If Accessibility is not granted: confirm "Automatic Paste: Permission Needed" appears and "Enable Automatic Paste…" button is visible
+- [ ] Click "Enable Automatic Paste…" — System Settings opens to Privacy & Security > Accessibility
+- [ ] After granting Accessibility (may require relaunch): confirm "Automatic Paste: Available" appears
+- [ ] Confirm Copy Only mode still works without Accessibility
+
+### Saved History
+
+- [ ] Save an item from the Quick Switcher
+- [ ] Reopen Preferences — saved count and storage size update
+- [ ] "Open Saved History…" opens the Saved History window
+- [ ] "Clear Saved History…" shows the confirmation alert
+- [ ] "Reveal Storage in Finder" opens a Finder window at the Application Support folder
+- [ ] Storage path is shown in small text and is selectable
+
+### Privacy
+
+- [ ] "Open Privacy Notice…" opens the privacy/onboarding window
+- [ ] "Clear All Data…" shows the strong confirmation alert
+- [ ] After Clear All Data: confirm onboarding resets, capture stops, "Complete Setup…" appears in the menu bar
+- [ ] Confirm the Preferences window closes after Clear All Data
+
+### Regression (Phase 7)
+
+- [ ] Quick Switcher still opens (Cmd+Shift+V)
+- [ ] App exclusions still work before content read
+- [ ] Saved history survives relaunch
+- [ ] Current session clears on quit
+- [ ] Storage status in Saved History window still updates
+- [ ] Copy Only remains the default paste mode
+- [ ] Automatic Paste remains opt-in
+- [ ] No AX prompt fires on app launch or just from opening Preferences
