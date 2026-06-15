@@ -19,6 +19,7 @@ final class ClipboardMonitor {
     private let normalizer = ClipboardNormalizer()
     private let deduplicationEngine = DeduplicationEngine()
     private let settings: SettingsManager
+    private let capturePolicy: CapturePolicy
 
     private var pollTimer: Timer?
     private var debounceTimer: Timer?
@@ -32,15 +33,21 @@ final class ClipboardMonitor {
     /// Called when a new entry is captured. The coordinator stores it.
     var onCapture: ((ClipboardEntry) -> Void)?
 
+    /// Called (non-fatally) when a change is skipped because the source app
+    /// is excluded. Useful for diagnostics and UI feedback.
+    var onSkippedExcluded: ((String) -> Void)?
+
     /// Most recent captured entry, used for deduplication.
     var mostRecentEntry: ClipboardEntry?
 
     init(
         accessController: PasteboardAccessController = PasteboardAccessController(),
-        settings: SettingsManager
+        settings: SettingsManager,
+        capturePolicy: CapturePolicy? = nil
     ) {
         self.accessController = accessController
         self.settings = settings
+        self.capturePolicy = capturePolicy ?? CapturePolicy(settings: settings)
         self.lastChangeCount = accessController.currentChangeCount
     }
 
@@ -97,6 +104,18 @@ final class ClipboardMonitor {
 
         // Respect paused state
         if settings.isPaused {
+            pendingSource = nil
+            pendingMarkers = nil
+            return
+        }
+
+        // Exclusion check (privacy feature): if the source app is excluded,
+        // skip capture BEFORE reading pasteboard contents. We already updated
+        // lastChangeCount above, so this change won't re-trigger.
+        if let source = pendingSource, capturePolicy.shouldExclude(source: source) {
+            let label = source.displayName ?? source.bundleIdentifier ?? "unknown app"
+            print("[ClipboardMonitor] Skipped clipboard capture from excluded app: \(label)")
+            onSkippedExcluded?(label)
             pendingSource = nil
             pendingMarkers = nil
             return

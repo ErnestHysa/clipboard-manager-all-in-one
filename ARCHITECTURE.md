@@ -6,9 +6,72 @@
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
-**Distribution:** Developer ID / DMG, outside Mac App Store for v1  
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (future plan, not current MVP completion)  
 **Author context:** Solo developer  
 **Last updated:** 2026-06-15
+
+---
+
+## 0. Implemented through Phase 5.5
+
+The sections below describe the full V1 vision. This section records what is
+**actually built and tested right now**. Where aspirational V1 content below
+contradicts this checklist, this section is authoritative.
+
+**Implemented:**
+- [x] Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
+- [x] In-memory current session history (max 100 items, oldest evicted on overflow)
+- [x] Menu bar app (`LSUIElement = true`, no Dock icon) via custom `NSStatusItem`
+- [x] Quick Switcher panel (activating `NSPanel` hosting SwiftUI, 420x480, near cursor)
+- [x] Global shortcut `Cmd+Shift+V` via Carbon `RegisterEventHotKey`
+- [x] Copy-only default paste mode (no permission needed)
+- [x] Opt-in Automatic Paste via Accessibility + `CGEvent` Cmd+V simulation
+- [x] Accessibility-gated direct paste-back with graceful copy-only fallback
+- [x] Previous-app tracking via `NSWorkspace.frontmostApplication` PID matching
+- [x] Self-write suppression via changeCount targeting + time-window fallback
+- [x] Deduplication (SHA-256 content hash against most recent entry)
+- [x] Pause/resume capture from the menu
+- [x] Clear current session (with confirmation alert)
+- [x] Privacy-aware pasteboard access controller (graceful nil handling)
+- [x] First-launch privacy/onboarding window with explicit acknowledgement
+- [x] Onboarding-gated capture startup (no capture until acknowledged)
+- [x] App exclusion support (skip before content read)
+- [x] Active-application tracker for "Exclude <App>" menu labels
+- [x] Excluded apps management window
+- [x] Privacy Notice re-openable from the menu
+
+**Not implemented yet (deferred):**
+- [ ] Saved history (disk persistence via SwiftData)
+- [ ] Image / PDF / blob capture
+- [ ] Rich text / HTML / URL capture
+- [ ] Multi-paste mode
+- [ ] Full preferences window
+- [ ] Launch at login
+- [ ] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
+- [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
+- [ ] Notarization / DMG distribution / Developer ID signing
+- [ ] Encryption at rest
+- [ ] Crash session restoration
+
+**Key corrections from the aspirational V1 scope below:**
+- PasteMode default is `.copyOnly`, not `.pasteDirectly`.
+- The current session is **memory-only**. No session blobs, no TempBlobs, no
+  disk writes for current-session data. The `AppDirectories` session-blob
+  directory is created but unused.
+- Reading `NSPasteboard` string contents does not require an explicit TCC
+  permission, but macOS 15.4+ may show a transient pasteboard access banner.
+  Reads may return nil for concealed/transient content. All nil reads are
+  handled gracefully.
+- The Quick Switcher uses a simple activating `NSPanel`, not a nonactivating
+  panel.
+- "No network entitlement" is not a privacy guarantee for this non-sandboxed
+  app. The privacy guarantee is: no networking code exists, auditable in the
+  source. Entitlements are irrelevant outside the sandbox.
+- Developer ID signing and DMG distribution are a future plan, not current
+  MVP completion. The app currently builds as an unsigned SwiftPM executable
+  bundled into a minimal `.app`.
+- Saved items protection from session eviction is moot — saved history does
+  not exist yet.
 
 ---
 
@@ -2304,6 +2367,40 @@ Expected work:
 - evaluate App Review risk;
 - update privacy disclosures;
 - remove any non-compliant behavior.
+
+---
+
+## 19.5. Next Recommended Phase
+
+### Phase 6: Explicit Saved History with SwiftData
+
+Only after privacy/onboarding (Phase 5.5) and app exclusions are validated in
+daily use.
+
+Scope:
+1. SwiftData model for persisted clipboard entries (text-only initially).
+2. Explicit "Save" action per session item — nothing is auto-persisted.
+3. Saved entries stored under `~/Library/Application Support/<bundle-id>/`.
+4. Saved items protected from session eviction.
+5. Saved history searchable from the Quick Switcher (merged with session).
+6. Delete individual saved items, clear all saved history.
+7. Storage size cap and user-visible storage management.
+8. Launch-at-login via `SMAppService.mainApp` (separate opt-in).
+
+Out of scope for Phase 6:
+- Image/PDF/blob capture (Phase 7+).
+- Rich text/HTML/URL capture (Phase 7+).
+- Multi-paste mode.
+- Shortcut recorder.
+- Full preferences window.
+- iCloud sync.
+
+Preconditions before starting Phase 6:
+- Onboarding flow manually validated on a clean install.
+- App exclusions validated across multiple source apps.
+- No capture occurs before privacy acknowledgement.
+- Copy-only mode works without any permission.
+- Automatic Paste falls back gracefully without Accessibility.
 
 ---
 

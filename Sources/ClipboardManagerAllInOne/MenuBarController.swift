@@ -4,10 +4,11 @@ import AppKit
 ///
 /// All status item and menu work happens on the main actor.
 @MainActor
-final class MenuBarController: NSObject {
+final class MenuBarController: NSObject, NSMenuDelegate {
 
     private var statusItem: NSStatusItem!
     private let settings: SettingsManager
+    private let privacy: PrivacyReminderManager
 
     // Callbacks wired by AppCoordinator
     var onOpenHistory: (() -> Void)?
@@ -16,9 +17,19 @@ final class MenuBarController: NSObject {
     var onEnableAutomaticPaste: (() -> Void)?
     var onClearSession: (() -> Void)?
     var onQuit: (() -> Void)?
+    var onCompleteSetup: (() -> Void)?
+    var onOpenPrivacyNotice: (() -> Void)?
+    var onManageExcludedApps: (() -> Void)?
+    var onToggleExcludeCurrentApp: (() -> Void)?
 
-    init(settings: SettingsManager) {
+    /// Snapshot of the last external app, refreshed by the coordinator.
+    private var lastExternalAppName: String?
+    private var lastExternalAppBundleId: String?
+    private var lastExternalAppExcluded: Bool = false
+
+    init(settings: SettingsManager, privacy: PrivacyReminderManager) {
         self.settings = settings
+        self.privacy = privacy
         super.init()
         setupStatusItem()
     }
@@ -36,7 +47,9 @@ final class MenuBarController: NSObject {
             button.image?.isTemplate = true
         }
 
-        statusItem.menu = buildMenu()
+        let menu = buildMenu()
+        menu.delegate = self
+        statusItem.menu = menu
     }
 
     // MARK: - Menu Construction
@@ -64,6 +77,17 @@ final class MenuBarController: NSObject {
         menu.addItem(shortcutStatusItem)
 
         menu.addItem(.separator())
+
+        // Complete Setup… (only when onboarding is incomplete)
+        let setupItem = NSMenuItem(
+            title: "Complete Setup\u{2026}",
+            action: #selector(completeSetup),
+            keyEquivalent: ""
+        )
+        setupItem.target = self
+        setupItem.isEnabled = true
+        setupItem.tag = MenuItemTags.completeSetup
+        menu.addItem(setupItem)
 
         // Capturing / Paused toggle
         let pauseItem = NSMenuItem(
@@ -107,6 +131,39 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
+        // Exclude / Allow <Last App>
+        let excludeItem = NSMenuItem(
+            title: "Exclude App from Capture",
+            action: #selector(toggleExcludeCurrentApp),
+            keyEquivalent: ""
+        )
+        excludeItem.target = self
+        excludeItem.isEnabled = false
+        excludeItem.tag = MenuItemTags.excludeCurrentApp
+        menu.addItem(excludeItem)
+
+        // Manage Excluded Apps…
+        let manageItem = NSMenuItem(
+            title: "Manage Excluded Apps\u{2026}",
+            action: #selector(manageExcludedApps),
+            keyEquivalent: ""
+        )
+        manageItem.target = self
+        manageItem.isEnabled = true
+        menu.addItem(manageItem)
+
+        // Privacy Notice…
+        let privacyItem = NSMenuItem(
+            title: "Privacy Notice\u{2026}",
+            action: #selector(openPrivacyNotice),
+            keyEquivalent: ""
+        )
+        privacyItem.target = self
+        privacyItem.isEnabled = true
+        menu.addItem(privacyItem)
+
+        menu.addItem(.separator())
+
         // Clear Current Session
         let clearItem = NSMenuItem(
             title: "Clear Current Session\u{2026}",
@@ -133,6 +190,16 @@ final class MenuBarController: NSObject {
         return menu
     }
 
+    // MARK: - NSMenuDelegate
+
+    /// Refresh dynamic items right before the menu opens.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshOnboardingVisibility()
+        refreshExcludeItem()
+        refreshPauseLabel()
+        refreshPasteModeMenu()
+    }
+
     // MARK: - Public State Updates
 
     /// Update the session count shown in the menu.
@@ -140,16 +207,6 @@ final class MenuBarController: NSObject {
         guard let menu = statusItem?.menu else { return }
         if let item = menu.item(withTag: MenuItemTags.sessionCount) {
             item.title = "Session: \(count) item\(count == 1 ? "" : "s")"
-        }
-    }
-
-    /// Refresh the pause/resume label.
-    func refreshPauseLabel() {
-        guard let menu = statusItem?.menu else { return }
-        for item in menu.items {
-            if item.action == #selector(togglePause) {
-                item.title = settings.isPaused ? "Resume Capture" : "Pause Capture"
-            }
         }
     }
 
@@ -163,6 +220,16 @@ final class MenuBarController: NSObject {
                 item.title = "Shortcut unavailable (\u{2318}\u{21E7}V may be in use)"
                 item.isEnabled = false
                 item.isHidden = false
+            }
+        }
+    }
+
+    /// Refresh the pause/resume label.
+    func refreshPauseLabel() {
+        guard let menu = statusItem?.menu else { return }
+        for item in menu.items {
+            if item.action == #selector(togglePause) {
+                item.title = settings.isPaused ? "Resume Capture" : "Pause Capture"
             }
         }
     }
@@ -182,6 +249,43 @@ final class MenuBarController: NSObject {
                           && !AccessibilityPermissionController.isTrusted()
             enableItem.isHidden = !needsAX
         }
+    }
+
+    /// Update the last-known external app used for the exclude/allow menu item.
+    func updateLastExternalApp(name: String?, bundleId: String?, isExcluded: Bool) {
+        self.lastExternalAppName = name
+        self.lastExternalAppBundleId = bundleId
+        self.lastExternalAppExcluded = isExcluded
+        // Refresh immediately in case the menu is open.
+        refreshExcludeItem()
+    }
+
+    // MARK: - Dynamic Item Refresh
+
+    private func refreshOnboardingVisibility() {
+        guard let menu = statusItem?.menu,
+              let item = menu.item(withTag: MenuItemTags.completeSetup) else { return }
+        let needsSetup = privacy.requiresOnboarding
+        item.isHidden = !needsSetup
+    }
+
+    private func refreshExcludeItem() {
+        guard let menu = statusItem?.menu,
+              let item = menu.item(withTag: MenuItemTags.excludeCurrentApp) else { return }
+
+        guard let name = lastExternalAppName, !name.isEmpty,
+              let bundleId = lastExternalAppBundleId, !bundleId.isEmpty else {
+            item.title = "Exclude App from Capture"
+            item.isEnabled = false
+            return
+        }
+
+        if settings.isExcluded(bundleId) {
+            item.title = "Allow \(name) Capture"
+        } else {
+            item.title = "Exclude \(name) from Capture"
+        }
+        item.isEnabled = true
     }
 
     // MARK: - Actions
@@ -208,6 +312,22 @@ final class MenuBarController: NSObject {
         onClearSession?()
     }
 
+    @objc private func completeSetup() {
+        onCompleteSetup?()
+    }
+
+    @objc private func openPrivacyNotice() {
+        onOpenPrivacyNotice?()
+    }
+
+    @objc private func manageExcludedApps() {
+        onManageExcludedApps?()
+    }
+
+    @objc private func toggleExcludeCurrentApp() {
+        onToggleExcludeCurrentApp?()
+    }
+
     @objc private func quit() {
         onQuit?()
     }
@@ -219,5 +339,7 @@ final class MenuBarController: NSObject {
         static let shortcutStatus = 101
         static let pasteMode = 102
         static let enableAutoPaste = 103
+        static let completeSetup = 104
+        static let excludeCurrentApp = 105
     }
 }

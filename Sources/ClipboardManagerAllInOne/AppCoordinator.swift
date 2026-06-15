@@ -3,17 +3,22 @@ import Foundation
 import AppKit
 
 /// AppCoordinator is the central controller that wires up and owns all
-/// subsystems (menu bar, monitor, stores, panel, shortcut).
+/// subsystems (menu bar, monitor, stores, panel, shortcut, onboarding,
+/// exclusions).
 @MainActor
 final class AppCoordinator {
 
     private let settings = SettingsManager.shared
+    private let privacy = PrivacyReminderManager()
     private var menuBarController: MenuBarController?
     private var clipboardMonitor: ClipboardMonitor?
     private(set) var sessionStore: SessionHistoryStore!
     private var shortcutManager: ShortcutManager?
     private var panelController: FloatingPanelController?
     private var pasteController: PasteController?
+    private var onboardingController: OnboardingWindowController?
+    private var excludedAppsController: ExcludedAppsWindowController?
+    private var activeAppTracker: ActiveApplicationTracker?
 
     /// The app that was frontmost before the Quick Switcher appeared.
     /// Captured when the global hotkey fires. Nil when opened from the menu bar,
@@ -31,11 +36,21 @@ final class AppCoordinator {
         setupClipboardMonitor()
         setupShortcut()
         setupPanel()
+        setupActiveAppTracker()
+
+        if privacy.privacyReminderAcknowledged {
+            // Returning user — start capture immediately.
+            startCapture()
+        } else {
+            // First launch (or reset) — show onboarding before any capture.
+            showOnboarding()
+        }
     }
 
     func stop() {
         clipboardMonitor?.stop()
         shortcutManager?.cleanup()
+        activeAppTracker?.stop()
     }
 
     // MARK: - Setup
@@ -53,7 +68,7 @@ final class AppCoordinator {
     }
 
     private func setupMenuBar() {
-        let controller = MenuBarController(settings: settings)
+        let controller = MenuBarController(settings: settings, privacy: privacy)
         controller.onOpenHistory = { [weak self] in
             // Menu-opened: no reliable previous app for direct paste.
             self?.previousApp = nil
@@ -71,6 +86,18 @@ final class AppCoordinator {
         controller.onClearSession = { [weak self] in
             self?.clearSession()
         }
+        controller.onCompleteSetup = { [weak self] in
+            self?.showOnboarding()
+        }
+        controller.onOpenPrivacyNotice = { [weak self] in
+            self?.showPrivacyNotice()
+        }
+        controller.onManageExcludedApps = { [weak self] in
+            self?.showExcludedAppsWindow()
+        }
+        controller.onToggleExcludeCurrentApp = { [weak self] in
+            self?.toggleExcludeCurrentApp()
+        }
         controller.onQuit = {
             NSApp.terminate(nil)
         }
@@ -79,13 +106,19 @@ final class AppCoordinator {
         self.menuBarController = controller
     }
 
+    /// Creates the ClipboardMonitor and wires its capture callback, but does
+    /// NOT start polling. Polling is gated on privacy acknowledgement.
     private func setupClipboardMonitor() {
         let monitor = ClipboardMonitor(settings: settings)
         monitor.onCapture = { [weak self] entry in
             self?.handleCapture(entry)
         }
+        monitor.onSkippedExcluded = { label in
+            #if DEBUG
+            print("[ClipboardMonitor] Excluded: \(label)")
+            #endif
+        }
         self.clipboardMonitor = monitor
-        monitor.start()
     }
 
     private func setupShortcut() {
@@ -117,6 +150,85 @@ final class AppCoordinator {
             panelController: controller
         )
         self.pasteController = paste
+    }
+
+    private func setupActiveAppTracker() {
+        let tracker = ActiveApplicationTracker()
+        tracker.start()
+        self.activeAppTracker = tracker
+        refreshExcludeMenuItem()
+    }
+
+    // MARK: - Onboarding / Privacy
+
+    private func showOnboarding() {
+        let controller = OnboardingWindowController()
+        controller.onAcknowledge = { [weak self] in
+            self?.completeOnboarding()
+        }
+        controller.onQuit = {
+            NSApp.terminate(nil)
+        }
+        self.onboardingController = controller
+        controller.show(alreadyAcknowledged: false)
+    }
+
+    private func showPrivacyNotice() {
+        let controller = OnboardingWindowController()
+        controller.show(alreadyAcknowledged: true)
+        self.onboardingController = controller
+    }
+
+    /// Called when the user acknowledges the privacy notice for the first time.
+    private func completeOnboarding() {
+        privacy.acknowledge()
+        startCapture()
+    }
+
+    /// Start clipboard polling. Idempotent — safe to call once after onboarding.
+    private func startCapture() {
+        clipboardMonitor?.start()
+    }
+
+    // MARK: - Exclusions
+
+    private func showExcludedAppsWindow() {
+        let controller = ExcludedAppsWindowController(settings: settings)
+        controller.onExclusionsChanged = { [weak self] in
+            self?.refreshExcludeMenuItem()
+        }
+        self.excludedAppsController = controller
+        controller.show()
+    }
+
+    private func toggleExcludeCurrentApp() {
+        guard let app = activeAppTracker?.lastExternalApp,
+              let bundleId = app.bundleIdentifier, !bundleId.isEmpty else {
+            return
+        }
+
+        if settings.isExcluded(bundleId) {
+            settings.removeExcludedApp(bundleIdentifier: bundleId)
+        } else {
+            settings.addExcludedApp(bundleIdentifier: bundleId)
+        }
+        refreshExcludeMenuItem()
+    }
+
+    /// Push the current last-external-app snapshot into the menu controller.
+    private func refreshExcludeMenuItem() {
+        let app = activeAppTracker?.lastExternalApp
+        let isExcluded: Bool
+        if let id = app?.bundleIdentifier {
+            isExcluded = settings.isExcluded(id)
+        } else {
+            isExcluded = false
+        }
+        menuBarController?.updateLastExternalApp(
+            name: app?.localizedName,
+            bundleId: app?.bundleIdentifier,
+            isExcluded: isExcluded
+        )
     }
 
     // MARK: - Actions

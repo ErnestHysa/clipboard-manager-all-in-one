@@ -7,16 +7,19 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (54 tests):
+Current test suites (71 tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
 - `SessionHistoryStoreTests` — add/clear/remove/limit boundary at 100 and 101
 - `PasteboardAccessControllerTests` — safe reads, changeCount, empty pasteboard
-- `ClipboardMonitorTests` — self-write suppression arming
+- `PasteControllerTests` — copy-only writes, direct paste fallbacks, self-write suppression
 - `PasteModeTests` — default is copyOnly, persistence, unknown value fallback
-- `PasteControllerTests` — copy-only does not post CGEvents, AX-missing fallback, nil previousApp fallback, item always written
-- `ChangeCountSuppressionTests` — changeCount-based suppression, writer returns changeCount
+- `ChangeCountSuppressionTests` — suppression arming and release
+- `ClipboardMonitorTests` — self-write suppression behavior
+- `PrivacyReminderManagerTests` — onboarding defaults, acknowledgement persistence, reset, transition
+- `ExcludedAppsTests` — add/remove/clear, duplicate prevention, nil safety, persistence
+- `CapturePolicyTests` — excluded source skipped, non-excluded captured, nil/empty bundle ID never excluded
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -177,3 +180,77 @@ open .build/ClipboardManagerAllInOne.app
 - **Only plain text is supported.** Images, PDFs, files, rich text, and URLs are not captured.
 - **Outside-click dismissal is limited.** The panel does not dismiss when clicking outside it (no global mouse monitor). Use Escape or select an item to close.
 - **macOS pasteboard permission behavior** on macOS 15.4+ still needs explicit testing. The system may show a pasteboard access banner when the app reads clipboard contents.
+
+---
+
+## Phase 5.5 Manual QA
+
+### Onboarding (Fresh Install)
+
+**Preparation:** Reset app defaults to simulate a fresh install:
+```bash
+defaults delete com.nousresearch.ClipboardManagerAllInOne 2>/dev/null
+```
+
+- [ ] Launch app
+- [ ] Menu bar icon appears
+- [ ] Onboarding window appears (centered, modest, not fullscreen)
+- [ ] Menu shows "Complete Setup..." while onboarding is pending
+- [ ] Copy text in another app before acknowledging
+- [ ] Confirm the text is NOT captured (session count stays at 0)
+- [ ] Onboarding window title: "Your clipboard, finally remembered"
+- [ ] Privacy text mentions: local-only, no server, no analytics, pause/exclude/clear
+- [ ] Click "Quit" — app quits
+- [ ] Relaunch app — onboarding appears again
+- [ ] Click "I understand — start capturing"
+- [ ] Copy text in TextEdit
+- [ ] Confirm it IS captured (session count increments)
+- [ ] Quit and relaunch
+- [ ] Confirm onboarding does NOT reappear
+- [ ] Confirm capture starts normally on relaunch
+
+### Privacy Notice (Re-open)
+
+- [ ] Open the menu bar item
+- [ ] Click "Privacy Notice..."
+- [ ] Confirm the privacy notice window appears with the same content
+- [ ] Close it
+- [ ] Capture is still running (not interrupted by opening/closing the notice)
+
+### App Exclusions
+
+- [ ] Open Safari
+- [ ] Copy text in Safari
+- [ ] Confirm it IS captured
+- [ ] Switch back to Safari (make it frontmost)
+- [ ] Open menu bar item — "Exclude Safari from Capture" appears
+- [ ] Click "Exclude Safari from Capture"
+- [ ] Copy different text in Safari
+- [ ] Confirm it is NOT captured (check session count and items)
+- [ ] Copy text in TextEdit
+- [ ] Confirm it IS captured
+- [ ] Open menu bar — now shows "Allow Safari Capture" (toggle)
+- [ ] Open "Manage Excluded Apps..."
+- [ ] Confirm Safari is listed
+- [ ] Click Remove on the Safari row
+- [ ] Copy text in Safari
+- [ ] Confirm it IS captured again
+- [ ] Exclude multiple apps, then click "Clear All"
+- [ ] Confirm all exclusions are removed
+- [ ] "Exclude <App> from Capture" is disabled when no external app is known
+
+### Automatic Paste Regression
+
+- [ ] Copy Only mode: selecting an item still writes to clipboard, no CGEvent posted
+- [ ] Automatic Paste without Accessibility: falls back to copy-only, item is on clipboard
+- [ ] Automatic Paste with Accessibility: Cmd+V posts directly into previous app
+- [ ] Menu-opened switcher (no previous app): falls back to copy-only
+
+### Startup Persistence
+
+- [ ] Quit the app
+- [ ] Relaunch
+- [ ] Session is empty (memory-only, cleared on quit)
+- [ ] Onboarding state persists (does not reappear)
+- [ ] Excluded apps persist across relaunch
+- [ ] Paste mode persists across relaunch

@@ -4,12 +4,13 @@ Native macOS clipboard history manager. Local-first, no third-party dependencies
 
 ## What This App Does
 
-A working "clipboard history picker" with two paste modes:
+A working clipboard history picker with privacy controls and app exclusions:
 
-1. Copy text anywhere on your Mac — the app captures it in memory
-2. Press `Cmd+Shift+V` — the Quick Switcher appears near your cursor
-3. Click an item (or arrow + Return) — it becomes the current clipboard
-4. Depending on your paste mode:
+1. On first launch, a privacy notice explains what the app captures and how to control it
+2. After acknowledging the notice, copy text anywhere — the app captures it in memory
+3. Press `Cmd+Shift+V` — the Quick Switcher appears near your cursor
+4. Click an item (or arrow + Return) — it becomes the current clipboard
+5. Depending on your paste mode:
    - **Copy Only** (default): a brief "Copied — press Cmd+V to paste" confirmation appears
    - **Automatic Paste**: the app hides the switcher, reactivates your previous app, and simulates Cmd+V for you
 
@@ -34,46 +35,51 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Implemented Scope (Phase 5)
+## Current Scope (Phase 5.5)
 
+- Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
 - In-memory session history (max 100 items, oldest evicted on overflow)
-- Menu bar app (`LSUIElement = true`, no Dock icon)
-- Quick Switcher panel (420x480, positioned near cursor, clamped to screen bounds)
-- Single-click or Return to copy an item back to the clipboard
-- Copy-back confirmation ("Copied — press Cmd+V to paste")
-- Self-write suppression via changeCount targeting + time-window fallback
-- Deduplication (same text copied twice is not added twice)
+- Quick Switcher panel (420x480, near cursor, keyboard-first)
+- Copy Only default paste mode (no permission needed)
+- Optional Automatic Paste (requires Accessibility, opt-in)
+- First-launch privacy acknowledgement (capture does not start until acknowledged)
+- App exclusions (clipboard changes from excluded apps are skipped before content is read)
 - Pause/resume capture
 - Clear current session
-- Global shortcut `Cmd+Shift+V` via Carbon `RegisterEventHotKey`
-- Shortcut failure visibility ("Shortcut unavailable" in the menu if registration fails)
-- Privacy-aware pasteboard access controller (graceful nil handling, no crashes)
-- **Paste mode toggle** (Copy Only / Automatic Paste) in the menu bar
-- **Accessibility-gated direct paste-back** via CGEvent Cmd+V simulation
-- **Previous app tracking** via `NSWorkspace.frontmostApplication` PID matching
-- **Graceful fallback** to copy-only when AX is missing, previous app is nil, or activation fails
+- Deduplication (same text copied twice is not added twice)
+- Global shortcut Cmd+Shift+V via Carbon
 
 ## Not Implemented Yet (Deferred)
-
-These are intentionally excluded and planned for later phases:
 
 - Saved history (disk persistence via SwiftData)
 - Image / PDF / blob capture
 - Rich text / HTML / URL capture
 - Preferences window
-- App exclusions
 - Launch at login
-- Onboarding window
+- Shortcut recorder
 - Notifications
 - Notarization / DMG distribution
 - Metal rendering
 
+## Privacy
+
+- Your clipboard history stays on your Mac.
+- Nothing is sent to a server. No analytics, telemetry, cloud sync, or advertising code.
+- Text clipboard contents are captured only after you acknowledge the privacy notice.
+- The current session is memory-only. Quitting the app clears it completely.
+- Saved history is not implemented yet — nothing is written to disk.
+- Excluded apps are skipped before clipboard contents are read.
+- Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
+- No networking code exists in the codebase.
+
 ## Automatic Paste / Accessibility
 
-**Copy-only mode** needs no Accessibility permission. The app writes to `NSPasteboard.general` and you paste manually with Cmd+V.
+**Copy Only mode** needs no Accessibility permission. The app writes to `NSPasteboard.general` and you paste manually with Cmd+V. Declining Accessibility does not break capture or copy-only behavior.
 
-**Automatic Paste** needs Accessibility because the app sends a synthetic Cmd+V key event (CGEvent) into the previously active application. Without Accessibility trust, CGEvent.post does nothing and the paste fails silently.
+**Automatic Paste** needs Accessibility because the app sends a synthetic Cmd+V key event (CGEvent) into the previously active application. Without Accessibility trust, CGEvent.post does nothing and the paste fails silently — but the item is still copied to the clipboard.
+
+**The global shortcut** (Cmd+Shift+V) does not need Accessibility or Input Monitoring. It uses the Carbon RegisterEventHotKey API, which is a stable legacy mechanism that does not require special permission.
 
 The app asks for Accessibility permission only when you enable Automatic Paste from the menu or first attempt to use it. It never requests Accessibility at launch.
 
@@ -85,17 +91,36 @@ If permission is declined or not yet granted:
 
 Some apps may refuse synthetic paste events (e.g. certain sandboxed apps or security-focused input fields). In those cases, press Cmd+V manually after the item is copied.
 
+## App Exclusions
+
+You can exclude specific apps from clipboard capture:
+
+- Use the menu bar's "Exclude \<App\> from Capture" action to exclude the last active app.
+- Clipboard changes from excluded apps are skipped **before** clipboard contents are read — this is a privacy feature, not just a UI filter.
+- Manage exclusions via "Manage Excluded Apps..." in the menu.
+- Excluded apps persist across quit/relaunch.
+- Unknown sources (no bundle identifier) are never excluded.
+
 ## Troubleshooting
 
 **Cmd+Shift+V does not open the picker:**
 Another app may already own that shortcut. Open the menu bar item and check for "Shortcut unavailable". You can still open the picker from "Open Clipboard History" in the menu.
 
 **No items appear after copying:**
-Make sure capture is not paused (check the menu for "Resume Capture"). The monitor polls every 0.5 seconds, so allow a brief moment after copying.
+- Make sure you have completed the first-launch privacy notice (check for "Complete Setup..." in the menu).
+- Make sure capture is not paused (check the menu for "Resume Capture").
+- Check that the source app is not excluded.
+- The monitor polls every 0.5 seconds, so allow a brief moment after copying.
+
+**Automatic Paste does not paste automatically:**
+- Accessibility permission may not be granted. Check System Settings > Privacy & Security > Accessibility.
+- You may need to quit and relaunch the app after granting Accessibility.
+- Some apps ignore synthetic Cmd+V events. Press Cmd+V manually.
+
+**macOS shows a pasteboard access banner:**
+macOS 15.4+ may display a transient banner ("Clipboard Manager pasted from AppName") when the app reads clipboard contents. This is expected behavior.
 
 ## Pasteboard Privacy Note
-
-macOS may display a transient banner ("Clipboard Manager pasted from AppName") when the app reads clipboard contents. This is expected behavior on macOS 15.4+.
 
 The app distinguishes between:
 - **changeCount polling** — a lightweight integer check that does NOT read clipboard content and does not trigger privacy indicators.
@@ -113,13 +138,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 4.5: Copy-back selection behavior
 - [x] Phase 4.6: MVP validation and hardening
 - [x] Phase 5: Accessibility-gated direct paste-back
-
-## Privacy
-
-- Your clipboard history stays on your Mac.
-- Nothing is sent to a server. No analytics, telemetry, cloud sync, or advertising code.
-- Current-session text and metadata are kept in memory only.
-- macOS may gate pasteboard content access on macOS 15.4+.
+- [x] Phase 5.5: Privacy onboarding and app exclusions
 
 ## Architecture
 

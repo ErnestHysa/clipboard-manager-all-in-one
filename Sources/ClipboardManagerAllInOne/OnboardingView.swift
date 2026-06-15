@@ -1,0 +1,96 @@
+import SwiftUI
+
+/// Privacy / onboarding view shown on first launch and re-openable from the menu.
+struct OnboardingView: View {
+
+    let alreadyAcknowledged: Bool
+    let onAcknowledge: () -> Void
+    let onQuit: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // Title
+                Text("Your clipboard, finally remembered")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // Intro
+                Text("This app keeps a local history of text you copy so you can recover it later.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Divider()
+
+                // Privacy section
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Your clipboard history stays on your Mac.")
+                        .font(.headline)
+
+                    Text(bodyText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                // Buttons
+                VStack(spacing: 10) {
+                    Button(action: primaryAction) {
+                        Text(primaryButtonTitle)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+
+                    if alreadyAcknowledged {
+                        Button("Done", action: onClose)
+                            .buttonStyle(.bordered)
+                    } else {
+                        Button("Quit", role: .destructive, action: onQuit)
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .padding(24)
+            .frame(width: 480, alignment: .leading)
+        }
+        .frame(width: 480, height: 540)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Computed
+
+    private var bodyText: String {
+        """
+        This app can capture sensitive text you copy, including passwords, \
+        private notes, tokens, and personal information. Nothing is sent to \
+        a server. No analytics. No telemetry. You can pause capture, exclude \
+        apps, or clear the current session at any time.
+
+        Current MVP behavior:
+        • text-only capture
+        • current session is memory-only
+        • session clears when the app quits
+        • saved history is not implemented yet
+        • Automatic Paste is optional and requires Accessibility permission
+        """
+    }
+
+    private var primaryButtonTitle: String {
+        alreadyAcknowledged ? "Close" : "I understand — start capturing"
+    }
+
+    private func primaryAction() {
+        if alreadyAcknowledged {
+            onClose()
+        } else {
+            onAcknowledge()
+        }
+    }
+}
