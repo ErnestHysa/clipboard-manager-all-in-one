@@ -7,20 +7,23 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (90 tests):
+Current test suites (131 tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
-- `SessionHistoryStoreTests` — add/clear/remove/limit boundary, saved-state marking, eviction of saved rows
+- `SessionHistoryStoreTests` — add/clear/remove/limit boundary, saved-state marking, eviction of saved rows, reconciliation (orphan clearing, valid marker preservation)
 - `PasteboardAccessControllerTests` — safe reads, changeCount, empty pasteboard
 - `PasteControllerTests` — copy-only writes, direct paste fallbacks, self-write suppression
 - `PasteModeTests` — default is copyOnly, persistence, unknown value fallback
 - `ChangeCountSuppressionTests` — suppression arming and release
 - `ClipboardMonitorTests` — self-write suppression behavior
-- `SavedHistoryStoreTests` — save/fetch/delete/clearAll/search/duplicate-hash, in-memory SwiftData
+- `SavedHistoryStoreTests` — save/fetch/delete/clearAll/search/duplicate-hash, savedEntry(forID:), in-memory SwiftData
 - `PrivacyReminderManagerTests` — onboarding defaults, acknowledgement persistence, reset, transition
 - `ExcludedAppsTests` — add/remove/clear, duplicate prevention, nil safety, persistence
 - `CapturePolicyTests` — excluded source skipped, non-excluded captured, nil/empty bundle ID never excluded
+- `StorageInspectorTests` — byte formatting (B/KB/MB/GB), missing store reports size 0, directory size, non-existent paths
+- `ClearAllDataTests` — excluded apps cleared, onboarding reset, paste mode reset to copyOnly, saved history cleared, session cleared, persistence across instances
+- `StorageWarningTests` — threshold default (1000), below/at/above threshold behavior, custom threshold, zero fallback, persistence
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -177,7 +180,6 @@ open .build/ClipboardManagerAllInOne.app
 - **Some apps may refuse synthetic paste.** Certain sandboxed apps, password fields, or security-focused input fields may ignore synthetic Cmd+V events. In those cases, the item is still on the clipboard — press Cmd+V manually.
 - **Menu-opened switcher cannot direct-paste.** When the Quick Switcher is opened from the menu bar (not the global hotkey), there is no reliable previous app to reactivate, so paste-back always falls back to copy-only.
 - **Activation timing is best-effort.** The app polls for up to 300ms waiting for the previous app to become frontmost. If activation is slow (rare), the item remains on the clipboard.
-- **Saved history is not implemented.** Session history is in-memory only and is cleared on quit.
 - **Only plain text is supported.** Images, PDFs, files, rich text, and URLs are not captured.
 - **Outside-click dismissal is limited.** The panel does not dismiss when clicking outside it (no global mouse monitor). Use Escape or select an item to close.
 - **macOS pasteboard permission behavior** on macOS 15.4+ still needs explicit testing. The system may show a pasteboard access banner when the app reads clipboard contents.
@@ -352,3 +354,83 @@ defaults delete com.nousresearch.ClipboardManagerAllInOne 2>/dev/null
 - [ ] Automatic Paste still works / falls back
 - [ ] Quick Switcher still opens with Cmd+Shift+V
 - [ ] Session remains capped at 100
+
+## Phase 6.5 Manual QA
+
+### Storage Status
+
+- [ ] Copy text, save it from the Quick Switcher
+- [ ] Open Saved History window
+- [ ] Confirm footer shows "1 saved items - X KB on disk" (or similar)
+- [ ] Save a second item
+- [ ] Confirm count and disk size update in the footer
+- [ ] Delete one saved item
+- [ ] Confirm count and disk size update
+- [ ] Clear Saved History
+- [ ] Confirm footer shows "0 saved items - 0 B on disk"
+
+### Clear All Data
+
+- [ ] Acknowledge onboarding
+- [ ] Add an excluded app (e.g. exclude Safari)
+- [ ] Save an item to saved history
+- [ ] Enable Automatic Paste mode
+- [ ] Pause capture
+- [ ] Use "Clear All Data..." from the menu bar
+- [ ] Confirm strong confirmation alert appears:
+      - Title: "Clear all clipboard manager data?"
+      - Body mentions: session, saved history, onboarding, exclusions, paste mode, cannot be undone
+      - Buttons: "Clear All Data" and "Cancel"
+- [ ] Click Cancel — nothing changes
+- [ ] Trigger Clear All Data again, click "Clear All Data"
+- [ ] Confirm saved history is empty
+- [ ] Confirm current session is empty
+- [ ] Confirm exclusions are cleared (Safari no longer excluded)
+- [ ] Confirm paste mode is reset to Copy Only
+- [ ] Confirm capture is NOT running (paused state reset but onboarding required)
+- [ ] Confirm "Complete Setup..." appears in the menu bar
+- [ ] Copy text in another app — confirm it is NOT captured
+- [ ] Click "Complete Setup..." and acknowledge onboarding
+- [ ] Copy text — confirm it IS captured now
+
+### SwiftData Unavailable (Manual/Edge-Case)
+
+This is hard to simulate reliably. Options:
+- Make the Application Support directory read-only (chmod 000 on the store path)
+- Fill the disk to near-zero space
+- If the store was previously unavailable, confirm:
+  - [ ] Menu shows "Saved History Unavailable"
+  - [ ] Open Saved History shows the unavailable state
+  - [ ] Saving from Quick Switcher shows "Could not save item" (non-crashing)
+  - [ ] Clipboard capture and Quick Switcher still work normally
+
+Note: This is listed as a manual/edge-case TODO because reliably corrupting the SwiftData store at runtime is not practical in automated tests.
+
+### Storage Warning Threshold
+
+- [ ] The warning threshold defaults to 1000 items (unit-tested)
+- [ ] If saved history exceeds 1000 items (hard to reach manually):
+      - Footer shows "Saved history is getting large. Review or clear old items."
+      - No blocking alert interrupts the user
+      - No automatic pruning occurs
+- [ ] Below 1000 items, no warning text appears
+
+### Session-Saved State Reconciliation
+
+- [ ] Save an item from the Quick Switcher
+- [ ] Delete it from the Saved History window
+- [ ] Open Quick Switcher again — confirm the star icon is no longer filled (orphaned marker cleared)
+- [ ] Save an item, quit the app, relaunch
+- [ ] Open Saved History — confirm item persists
+- [ ] Open Quick Switcher — confirm session is empty (memory-only)
+
+### Regression (Phase 6.5)
+
+- [ ] Copy/capture still works after onboarding
+- [ ] App exclusions still skip before reading
+- [ ] Quick Switcher still opens
+- [ ] Save/unsave still works from Quick Switcher
+- [ ] Saved history survives relaunch
+- [ ] Copy-only still works (no CGEvent posted)
+- [ ] Automatic Paste still falls back when AX missing
+- [ ] Automatic Paste still works when AX granted

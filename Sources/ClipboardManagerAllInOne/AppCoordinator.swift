@@ -74,8 +74,9 @@ final class AppCoordinator {
         let store = SessionHistoryStore(limit: settings.sessionHistoryLimit)
         self.sessionStore = store
 
-        // Mark session rows whose content was already saved in a previous session.
-        store.reconcileSavedState(against: savedStore)
+        // Reconcile session saved markers: mark rows whose content is already
+        // saved, and clear orphaned markers for records that no longer exist.
+        store.reconcileAllSavedState(against: savedStore)
 
         sessionObserver = store.$entries
             .receive(on: RunLoop.main)
@@ -121,6 +122,9 @@ final class AppCoordinator {
         }
         controller.onClearSavedHistory = { [weak self] in
             self?.clearSavedHistory()
+        }
+        controller.onClearAllData = { [weak self] in
+            self?.clearAllData()
         }
         controller.onQuit = {
             NSApp.terminate(nil)
@@ -401,6 +405,70 @@ final class AppCoordinator {
         #if DEBUG
         print("[ClipboardMonitor] Captured: \(entry.preview.title) (\(sessionStore.count) items)")
         #endif
+    }
+
+    // MARK: - Clear All Data (Phase 6.5)
+
+    /// Nuclear reset: clears session, saved history, onboarding, exclusions,
+    /// and settings. Stops capture until onboarding is re-acknowledged.
+    private func clearAllData() {
+        let alert = NSAlert()
+        alert.messageText = "Clear all clipboard manager data?"
+        alert.informativeText = """
+            This clears the current session, saved history, onboarding \
+            acknowledgement, app exclusions, and settings such as paste mode. \
+            This cannot be undone.
+            """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Clear All Data")
+        alert.addButton(withTitle: "Cancel")
+
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            performClearAllData()
+        }
+    }
+
+    /// Perform the actual clear. Does NOT delete the SwiftData backing store
+    /// files while the container is open — that would risk corruption. Records
+    /// are deleted via clearAll(); the store file remains but is empty.
+    private func performClearAllData() {
+        // Stop capture immediately.
+        clipboardMonitor?.stop()
+
+        // Clear current session.
+        sessionStore.clear()
+        clipboardMonitor?.mostRecentEntry = nil
+
+        // Clear saved history records (if available).
+        if savedStore.isAvailable {
+            do {
+                try savedStore.clearAll()
+            } catch {
+                #if DEBUG
+                print("[AppCoordinator] Failed to clear saved history during Clear All Data: \(error)")
+                #endif
+            }
+        }
+        sessionStore.clearAllSavedMarkers()
+
+        // Reset onboarding / privacy acknowledgement.
+        privacy.reset()
+
+        // Reset all user-facing settings (paste mode, exclusions, paused state).
+        settings.resetAllSettings()
+
+        // Close the Saved History window if open.
+        savedHistoryController?.closeWindow()
+
+        // Refresh menu to reflect reset state.
+        menuBarController?.refreshPasteModeMenu()
+        menuBarController?.refreshPauseLabel()
+        menuBarController?.updateSavedCount(savedStore.savedCount)
+        menuBarController?.updateSessionCount(0)
+
+        // Show onboarding again — capture will not start until acknowledged.
+        showOnboarding()
     }
 
     // MARK: - Selection / Paste-Back (Phase 5)

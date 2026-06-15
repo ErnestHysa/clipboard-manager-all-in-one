@@ -147,6 +147,33 @@ final class SavedHistoryStoreTests: XCTestCase {
         XCTAssertFalse(store.isSaved(contentHash: entry.contentHash))
     }
 
+    // MARK: - savedEntry(forID:) (Phase 6.5)
+
+    func testSavedEntryForIDReturnsExistingRecord() throws {
+        let entry = makeEntry(text: "find by id")
+        let saved = try store.save(entry)
+
+        let found = store.savedEntry(forID: saved.id)
+
+        XCTAssertEqual(found?.id, saved.id)
+        XCTAssertEqual(found?.plainText, "find by id")
+    }
+
+    func testSavedEntryForIDReturnsNilForMissing() {
+        let result = store.savedEntry(forID: UUID())
+        XCTAssertNil(result)
+    }
+
+    func testSavedEntryForIDReturnsNilAfterDelete() throws {
+        let entry = makeEntry(text: "delete by id")
+        let saved = try store.save(entry)
+        XCTAssertNotNil(store.savedEntry(forID: saved.id))
+
+        try store.delete(id: saved.id)
+
+        XCTAssertNil(store.savedEntry(forID: saved.id))
+    }
+
     // MARK: - Fetch Ordering
 
     func testFetchAllReturnsNewestSavedFirst() throws {

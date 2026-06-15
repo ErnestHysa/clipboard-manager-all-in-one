@@ -43,6 +43,24 @@ final class SettingsManager {
         set { defaults.set(newValue.rawValue, forKey: Keys.pasteMode) }
     }
 
+    // MARK: - Storage Warning
+
+    /// Saved-history item count at which a non-blocking "getting large"
+    /// warning appears. Default 1000. No hard cap is enforced.
+    var savedHistoryWarningItemCount: Int {
+        get {
+            let stored = defaults.integer(forKey: Keys.savedHistoryWarningItemCount)
+            return stored == 0 ? 1000 : stored
+        }
+        set { defaults.set(newValue, forKey: Keys.savedHistoryWarningItemCount) }
+    }
+
+    /// Returns true when the saved-history item count meets or exceeds the
+    /// warning threshold. Advisory only — no pruning or hard cap.
+    func shouldWarnForSavedHistoryCount(_ count: Int) -> Bool {
+        count >= savedHistoryWarningItemCount
+    }
+
     // MARK: - App Exclusions
 
     /// Bundle identifiers excluded from clipboard capture.
@@ -79,10 +97,27 @@ final class SettingsManager {
         return excludedBundleIdentifiers.contains(id)
     }
 
+    // MARK: - Nuclear Reset
+
+    /// Reset all app-specific settings to defaults. Called by "Clear All Data".
+    /// Does NOT touch the SwiftData store files — record deletion is handled
+    /// separately by SavedHistoryStore.clearAll().
+    func resetAllSettings() {
+        for key in [
+            Keys.isPaused,
+            Keys.sessionHistoryLimit,
+            Keys.pasteMode,
+            Keys.excludedBundleIdentifiers,
+        ] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     private enum Keys {
         static let isPaused = "isPaused"
         static let sessionHistoryLimit = "sessionHistoryLimit"
         static let pasteMode = "pasteMode"
         static let excludedBundleIdentifiers = "excludedBundleIdentifiers"
+        static let savedHistoryWarningItemCount = "savedHistoryWarningItemCount"
     }
 }

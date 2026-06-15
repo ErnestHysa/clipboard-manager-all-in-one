@@ -50,6 +50,11 @@ final class SavedHistoryWindowController {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Close the window if it is currently visible. Called by Clear All Data.
+    func closeWindow() {
+        window?.close()
+    }
+
     // MARK: - Content
 
     private func refreshContent() {
@@ -63,9 +68,16 @@ final class SavedHistoryWindowController {
         let canPaste = settings.pasteMode == .pasteDirectly
                         && AccessibilityPermissionController.isTrusted()
 
+        let storageStatus = StorageInspector.currentStatus()
+        let warning: String? = settings.shouldWarnForSavedHistoryCount(savedCount)
+            ? "Saved history is getting large. Review or clear old items."
+            : nil
+
         let view = SavedHistoryView(
             entries: entries,
             savedCount: savedCount,
+            formattedStorageSize: storageStatus.formattedSavedHistorySize,
+            storageWarning: warning,
             canPaste: canPaste,
             initialQuery: initialQuery,
             onCopy: { [weak self] entry in

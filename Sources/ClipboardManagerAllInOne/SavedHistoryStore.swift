@@ -187,6 +187,16 @@ final class SavedHistoryStore: ObservableObject {
         try? fetchByContentHash(hash)
     }
 
+    /// Look up a saved entry by its UUID. Returns nil if not found or
+    /// persistence is unavailable. Used for orphan reconciliation.
+    func savedEntry(forID id: UUID) -> SavedHistoryEntry? {
+        guard let context else { return nil }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>(
+            predicate: #Predicate { $0.id == id }
+        )
+        return try? context.fetch(descriptor).first
+    }
+
     // MARK: - Private
 
     private func fetchByContentHash(_ hash: String) throws -> SavedHistoryEntry? {

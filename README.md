@@ -35,7 +35,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 6)
+## Current Scope (Phase 6.5)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -48,6 +48,10 @@ swift build
 - App exclusions (clipboard changes from excluded apps are skipped before content is read)
 - Pause/resume capture
 - Clear current session / clear saved history
+- Clear All Data (resets session, saved history, exclusions, paste mode, onboarding)
+- Storage status in Saved History window footer (item count + disk size)
+- Saved history size warning at 1000 items (non-blocking, no auto-prune)
+- SwiftData failure surface: "Saved History Unavailable" when store cannot initialize
 - Deduplication (same text copied twice is not added twice)
 - Global shortcut Cmd+Shift+V via Carbon
 
@@ -58,9 +62,11 @@ Saved history is an explicit, opt-in feature. Clipboard items are NOT automatica
 - Items only reach disk when you explicitly save them from the Quick Switcher (star icon or Cmd+S).
 - The current session remains memory-only and clears on quit.
 - Saved items survive quit/relaunch.
-- Saved history is text-only (no images, PDFs, or rich text).
+- Saved history is text-only in this version (no images, PDFs, or rich text).
 - Duplicate content is not saved twice — same text is de-duplicated by content hash.
 - Saved items can be searched, deleted, or bulk-cleared from the Saved History window.
+- The Saved History window footer shows item count and disk usage (e.g. "3 saved items - 4.0 KB on disk").
+- A non-blocking warning appears when saved history exceeds 1000 items.
 
 Storage location:
 
@@ -68,7 +74,23 @@ Storage location:
 ~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store
 ```
 
-If SwiftData fails to initialize, the app falls back to memory-only mode and saved history menu items are disabled with a "Saved History Unavailable" label.
+Saved history is not encrypted beyond normal macOS account / FileVault protection. Clear Saved History deletes records but does not guarantee secure deletion.
+
+## Clear All Data
+
+"Clear All Data..." is a nuclear reset available from the menu bar. It clears:
+
+- Current session (memory)
+- Saved history records (SwiftData)
+- Saved markers in session
+- Onboarding / privacy acknowledgement
+- App exclusions
+- Paste mode (reset to Copy Only)
+- Paused state (reset to false)
+
+After clearing, clipboard capture does not restart until onboarding is acknowledged again. "Complete Setup..." appears in the menu bar.
+
+Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftData backing store files while the container is open — it deletes records and resets settings. This does not guarantee forensic secure wipe.
 
 ## Not Implemented Yet (Deferred)
 
@@ -88,8 +110,10 @@ If SwiftData fails to initialize, the app falls back to memory-only mode and sav
 - Text clipboard contents are captured only after you acknowledge the privacy notice.
 - The current session is memory-only. Quitting the app clears it completely.
 - Saved history is persistent and stored locally on disk. Only items you explicitly save are persisted.
+- Saved history is stored at ~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store
 - Saved history is not encrypted beyond normal macOS account / FileVault protection.
 - Clear Saved History deletes saved records, but secure deletion is not guaranteed.
+- Clear All Data resets app settings and saved records, but does not guarantee forensic secure wipe.
 - Excluded apps are skipped before clipboard contents are read.
 - Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
 - No networking code exists in the codebase.
@@ -141,6 +165,9 @@ Another app may already own that shortcut. Open the menu bar item and check for 
 **macOS shows a pasteboard access banner:**
 macOS 15.4+ may display a transient banner ("Clipboard Manager pasted from AppName") when the app reads clipboard contents. This is expected behavior.
 
+**Saved History Unavailable:**
+If SwiftData fails to initialize (disk full, permissions issue, corrupted store), the app falls back to memory-only mode. The menu shows "Saved History Unavailable" and saving from the Quick Switcher shows "Could not save item". Check Application Support permissions and available disk space. The rest of the app (capture, Quick Switcher, copy-only) continues to work.
+
 ## Pasteboard Privacy Note
 
 The app distinguishes between:
@@ -161,6 +188,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 5: Accessibility-gated direct paste-back
 - [x] Phase 5.5: Privacy onboarding and app exclusions
 - [x] Phase 6: Explicit saved history (SwiftData)
+- [x] Phase 6.5: Storage polish, reliability, and manual QA hardening
 
 ## Architecture
 
@@ -171,3 +199,7 @@ See [TESTING.md](TESTING.md) for the manual QA checklist.
 
 - macOS 15 Sequoia or later
 - Swift 6 / Xcode 16 toolchain
+
+## Build Status
+
+This is an unsigned local build. The `.app` bundle is not code-signed, not notarized, and not packaged as a DMG. macOS Gatekeeper will flag it on first launch on other machines. Run it locally or add signing later for distribution.

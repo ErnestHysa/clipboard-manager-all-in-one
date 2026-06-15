@@ -23,6 +23,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onToggleExcludeCurrentApp: (() -> Void)?
     var onOpenSavedHistory: (() -> Void)?
     var onClearSavedHistory: (() -> Void)?
+    var onClearAllData: (() -> Void)?
 
     /// Snapshot of the last external app, refreshed by the coordinator.
     private var lastExternalAppName: String?
@@ -206,6 +207,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         clearSavedItem.isEnabled = true
         clearSavedItem.tag = MenuItemTags.clearSavedHistory
         menu.addItem(clearSavedItem)
+
+        // Clear All Data…
+        let clearAllItem = NSMenuItem(
+            title: "Clear All Data\u{2026}",
+            action: #selector(clearAllData),
+            keyEquivalent: ""
+        )
+        clearAllItem.target = self
+        clearAllItem.isEnabled = true
+        clearAllItem.tag = MenuItemTags.clearAllData
+        menu.addItem(clearAllItem)
 
         menu.addItem(.separator())
 
@@ -406,6 +418,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onClearSavedHistory?()
     }
 
+    @objc private func clearAllData() {
+        onClearAllData?()
+    }
+
     @objc private func quit() {
         onQuit?()
     }
@@ -422,5 +438,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         static let openSavedHistory = 106
         static let savedCount = 107
         static let clearSavedHistory = 108
+        static let clearAllData = 109
     }
 }

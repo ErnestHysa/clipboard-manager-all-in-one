@@ -96,6 +96,27 @@ final class SessionHistoryStore: ObservableObject {
         }
     }
 
+    /// Clear saved markers from session rows whose persistent record no longer
+    /// exists in the saved store. This handles edge cases where a saved record
+    /// was deleted externally or via a previous session. Future-proofing:
+    /// since the session is empty on launch, this is a no-op in normal use,
+    /// but guards against inconsistent state.
+    func reconcileOrphanedSavedMarkers(against savedStore: SavedHistoryStore) {
+        for i in entries.indices {
+            guard let savedID = entries[i].savedEntryID else { continue }
+            if savedStore.savedEntry(forID: savedID) == nil {
+                entries[i].savedEntryID = nil
+            }
+        }
+    }
+
+    /// Full reconciliation: mark rows whose content is saved, and clear
+    /// markers for rows whose saved record no longer exists.
+    func reconcileAllSavedState(against savedStore: SavedHistoryStore) {
+        reconcileSavedState(against: savedStore)
+        reconcileOrphanedSavedMarkers(against: savedStore)
+    }
+
     // MARK: - Accessors
 
     var count: Int { entries.count }

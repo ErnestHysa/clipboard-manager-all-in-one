@@ -167,6 +167,84 @@ final class SessionHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.count, 10)
     }
 
+    // MARK: - Reconciliation (Phase 6.5)
+
+    func testReconcileOrphanedSavedMarkersClearsDeletedRecords() throws {
+        let savedStore = SavedHistoryStore.makeInMemory()
+        let session = SessionHistoryStore(limit: 100)
+
+        // Save an entry, mark it in session
+        let entry = makeEntry(text: "orphan test")
+        let saved = try savedStore.save(entry)
+        var sessionEntry = entry
+        sessionEntry.savedEntryID = saved.id
+        session.add(sessionEntry)
+
+        XCTAssertEqual(session.entries.first?.savedEntryID, saved.id)
+
+        // Delete the saved record
+        try savedStore.delete(id: saved.id)
+
+        // Reconcile should clear the orphaned marker
+        session.reconcileOrphanedSavedMarkers(against: savedStore)
+
+        XCTAssertNil(session.entries.first?.savedEntryID)
+    }
+
+    func testReconcileOrphanedSavedMarkersKeepsValidRecords() throws {
+        let savedStore = SavedHistoryStore.makeInMemory()
+        let session = SessionHistoryStore(limit: 100)
+
+        let entry = makeEntry(text: "still saved")
+        let saved = try savedStore.save(entry)
+        var sessionEntry = entry
+        sessionEntry.savedEntryID = saved.id
+        session.add(sessionEntry)
+
+        session.reconcileOrphanedSavedMarkers(against: savedStore)
+
+        XCTAssertEqual(session.entries.first?.savedEntryID, saved.id)
+    }
+
+    func testReconcileOrphanedSavedMarkersIgnoresUnmarkedEntries() {
+        let savedStore = SavedHistoryStore.makeInMemory()
+        let session = SessionHistoryStore(limit: 100)
+
+        let entry = makeEntry(text: "never saved")
+        session.add(entry)
+        // No savedEntryID set
+
+        session.reconcileOrphanedSavedMarkers(against: savedStore)
+
+        XCTAssertNil(session.entries.first?.savedEntryID)
+    }
+
+    func testReconcileAllSavedStateMarksAndClearsOrphans() throws {
+        let savedStore = SavedHistoryStore.makeInMemory()
+        let session = SessionHistoryStore(limit: 100)
+
+        // Entry 1: saved in store, should get marker
+        let entry1 = makeEntry(text: "in store")
+        _ = try savedStore.save(entry1)
+        session.add(entry1)
+
+        // Entry 2: has orphaned marker (record deleted)
+        let entry2 = makeEntry(text: "orphaned")
+        var sessionEntry2 = entry2
+        sessionEntry2.savedEntryID = UUID()  // Non-existent record
+        session.add(sessionEntry2)
+
+        session.reconcileAllSavedState(against: savedStore)
+
+        // Entry 1 should now have a saved marker
+        let e1 = session.entries.first(where: { $0.contentHash == entry1.contentHash })
+        XCTAssertNotNil(e1?.savedEntryID)
+
+        // Entry 2 orphaned marker should be cleared
+        let e2 = session.entries.first(where: { $0.contentHash == entry2.contentHash })
+        XCTAssertNil(e2?.savedEntryID)
+    }
+
     // MARK: - Helpers
 
     private func makeEntry(text: String) -> ClipboardEntry {

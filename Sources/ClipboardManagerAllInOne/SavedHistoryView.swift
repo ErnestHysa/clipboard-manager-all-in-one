@@ -9,6 +9,8 @@ struct SavedHistoryView: View {
 
     let entries: [SavedHistoryEntry]
     let savedCount: Int
+    let formattedStorageSize: String
+    let storageWarning: String?
     let canPaste: Bool
     let initialQuery: String
     let onCopy: (SavedHistoryEntry) -> Void
@@ -24,6 +26,8 @@ struct SavedHistoryView: View {
     init(
         entries: [SavedHistoryEntry],
         savedCount: Int,
+        formattedStorageSize: String,
+        storageWarning: String? = nil,
         canPaste: Bool,
         initialQuery: String = "",
         onCopy: @escaping (SavedHistoryEntry) -> Void,
@@ -34,6 +38,8 @@ struct SavedHistoryView: View {
     ) {
         self.entries = entries
         self.savedCount = savedCount
+        self.formattedStorageSize = formattedStorageSize
+        self.storageWarning = storageWarning
         self.canPaste = canPaste
         self.initialQuery = initialQuery
         self.onCopy = onCopy
@@ -130,22 +136,30 @@ struct SavedHistoryView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            if let feedback {
-                Text(feedback)
+        VStack(spacing: 6) {
+            if let storageWarning {
+                Text(storageWarning)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer()
-            if !entries.isEmpty {
-                Button("Clear All Saved History\u{2026}", role: .destructive, action: onClearAll)
+            HStack(spacing: 10) {
+                if let feedback {
+                    Text(feedback)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s") \u{2022} \(formattedStorageSize) on disk")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !entries.isEmpty {
+                    Button("Clear All Saved History\u{2026}", role: .destructive, action: onClearAll)
+                }
+                Button("Close", action: onClose)
+                    .buttonStyle(.borderedProminent)
             }
-            Button("Close", action: onClose)
-                .buttonStyle(.borderedProminent)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

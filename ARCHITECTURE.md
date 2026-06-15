@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 6
+## 0. Implemented through Phase 6.5
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -43,6 +43,11 @@ contradicts this checklist, this section is authoritative.
 - [x] Saved History window with search, copy, delete, clear-all
 - [x] Quick Switcher star icon + Cmd+S for save/unsave
 - [x] Saved count in menu bar
+- [x] Storage status in Saved History window footer (item count + disk size)
+- [x] Clear All Data action (nuclear reset: session, saved history, exclusions, settings, onboarding)
+- [x] SwiftData failure surface: "Saved History Unavailable" + graceful save-failure feedback
+- [x] Saved history item-count warning (default 1000, non-blocking, no auto-prune)
+- [x] Session-saved-state reconciliation at startup (orphaned markers cleared, valid markers applied)
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
@@ -55,6 +60,8 @@ contradicts this checklist, this section is authoritative.
 - [ ] Notarization / DMG distribution / Developer ID signing
 - [ ] Encryption at rest
 - [ ] Crash session restoration
+- [ ] Favorites, pins, collections, tags
+- [ ] Automatic pruning of saved history
 
 **Key corrections from the aspirational V1 scope below:**
 - PasteMode default is `.copyOnly`, not `.pasteDirectly`.
@@ -71,6 +78,16 @@ contradicts this checklist, this section is authoritative.
   like any other session item when the 100-item limit is hit.
 - Saved history is **not encrypted** at rest beyond normal macOS account /
   FileVault protection.
+- **No auto-pruning.** Saved history grows until the user manually deletes
+  or clears items. A non-blocking warning appears at 1000 items.
+- **No secure deletion guarantee.** Clear Saved History and Clear All Data
+  delete records and reset settings, but do not guarantee forensic secure
+  wipe of backing store files while the container is open.
+- **Clear All Data** resets: current session, saved history records, saved
+  markers, onboarding acknowledgement, app exclusions, paste mode (to
+  Copy Only), and paused state (to false). It does not delete app files.
+- Storage status (item count + disk size) is shown in the Saved History
+  window footer and updates after save/delete/clear.
 - Reading `NSPasteboard` string contents does not require an explicit TCC
   permission, but macOS 15.4+ may show a transient pasteboard access banner.
   Reads may return nil for concealed/transient content. All nil reads are
@@ -84,8 +101,8 @@ contradicts this checklist, this section is authoritative.
   MVP completion. The app currently builds as an unsigned SwiftPM executable
   bundled into a minimal `.app`.
 
-**Next recommended phase:** Phase 6.5 (storage polish and manual QA) or
-Phase 7 (launch at login + lightweight preferences).
+**Next recommended phase:** Phase 7 (launch at login + lightweight preferences)
+or Phase 7 alt (manual QA / signing prep if approaching outside distribution).
 
 ---
 

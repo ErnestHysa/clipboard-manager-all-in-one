@@ -76,9 +76,17 @@ struct OnboardingView: View {
         How your data is handled:
         \u{2022} text-only capture
         \u{2022} current session is memory-only and clears when the app quits
-        \u{2022} saved items are persisted only when you explicitly save them
-        \u{2022} saved history is stored locally on disk, not encrypted beyond \
-        normal macOS account/FileVault protection
+        \u{2022} saved items are stored locally on disk only when you explicitly \
+        save them
+        \u{2022} saved history is text-only in this version
+        \u{2022} saved history is stored at ~/Library/Application Support/\
+        com.local.clipboard-manager-all-in-one/SavedHistory.store
+        \u{2022} saved history is not encrypted beyond normal macOS account / \
+        FileVault protection
+        \u{2022} Clear Saved History deletes records but does not guarantee \
+        secure deletion
+        \u{2022} Clear All Data resets settings and saved records, but does not \
+        guarantee forensic secure wipe
         \u{2022} excluded apps are skipped before clipboard contents are read
         \u{2022} Automatic Paste is optional and requires Accessibility permission
         """
