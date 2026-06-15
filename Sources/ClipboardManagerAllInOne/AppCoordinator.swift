@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import AppKit
 
@@ -9,10 +10,15 @@ final class AppCoordinator {
     private let settings = SettingsManager.shared
     private var menuBarController: MenuBarController?
     private var clipboardMonitor: ClipboardMonitor?
+    private(set) var sessionStore: SessionHistoryStore!
+
+    // Cancellable for observing session store changes
+    private var sessionObserver: AnyCancellable?
 
     init() {}
 
     func start() {
+        setupSessionStore()
         setupMenuBar()
         setupClipboardMonitor()
     }
@@ -22,6 +28,19 @@ final class AppCoordinator {
     }
 
     // MARK: - Setup
+
+    private func setupSessionStore() {
+        let store = SessionHistoryStore(limit: settings.sessionHistoryLimit)
+        self.sessionStore = store
+
+        // Observe changes and update menu bar session count
+        sessionObserver = store.$entries
+            .receive(on: RunLoop.main)
+            .sink { [weak self] entries in
+                self?.menuBarController?.updateSessionCount(entries.count)
+                self?.clipboardMonitor?.mostRecentEntry = entries.first
+            }
+    }
 
     private func setupMenuBar() {
         let controller = MenuBarController(settings: settings)
@@ -57,12 +76,11 @@ final class AppCoordinator {
     }
 
     private func handlePauseToggle() {
-        // Pause/resume state already persisted by MenuBarController.
         // Monitor reads settings.isPaused on each poll.
     }
 
     private func clearSession() {
-        let count = sessionCount
+        let count = sessionStore.count
         let alert = NSAlert()
         alert.messageText = "Clear Current Session"
         if count > 0 {
@@ -80,22 +98,18 @@ final class AppCoordinator {
         }
     }
 
-    private var sessionCount: Int {
-        0 // Phase 3: replace with SessionHistoryStore count
-    }
-
     private func performClearSession() {
+        sessionStore.clear()
         clipboardMonitor?.mostRecentEntry = nil
-        menuBarController?.updateSessionCount(0)
     }
 
     // MARK: - Capture Handling
 
     private func handleCapture(_ entry: ClipboardEntry) {
-        // Phase 3: store in SessionHistoryStore
-        // For now, just update the menu count
+        sessionStore.add(entry)
+
         #if DEBUG
-        print("[ClipboardMonitor] Captured: \(entry.preview.title)")
+        print("[ClipboardMonitor] Captured: \(entry.preview.title) (\(sessionStore.count) items)")
         #endif
     }
 }
