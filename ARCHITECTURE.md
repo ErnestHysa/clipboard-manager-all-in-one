@@ -6,13 +6,13 @@
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
-**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (future plan, not current MVP completion)  
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (release tooling added in Phase 7.5; actual signing/notarization requires real Apple Developer credentials)  
 **Author context:** Solo developer  
-**Last updated:** 2026-06-15
+**Last updated:** 2026-06-16
 
 ---
 
-## 0. Implemented through Phase 7
+## 0. Implemented through Phase 7.5
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -55,6 +55,15 @@ contradicts this checklist, this section is authoritative.
 - [x] Clear actions (session / saved / all-data) routed from Preferences through AppCoordinator — no duplicated destructive logic
 - [x] Storage status (count, size, path) shown in Preferences with "Reveal in Finder"
 - [x] `SettingsManager.launchAtLoginDesired` mirrors user intent; `SMAppService` remains source of truth
+- [x] Release build script (`Scripts/release/build-release.sh`) — runs tests, builds, copies to staging
+- [x] Code signing script (`Scripts/release/sign-app.sh`) — Developer ID Application + Hardened Runtime, credential-gated
+- [x] Hardened Runtime entitlements file (`Resources/Entitlements.plist`) — minimal, no get-task-allow, no network, no sandbox, no AX entitlements
+- [x] DMG packaging script (`Scripts/release/make-dmg.sh`) — hdiutil + ditto only, Applications symlink, versioned filename
+- [x] Notarization script (`Scripts/release/notarize-dmg.sh`) — notarytool, keychain profile or env vars, credential-gated
+- [x] Staple and verify script (`Scripts/release/staple-and-verify.sh`) — stapler + spctl + codesign
+- [x] Release verification script (`Scripts/release/verify-release.sh`) — bundle structure, signature status, entitlements audit, frameworks check, git hygiene
+- [x] Manual QA results template (`QA/Manual-QA-Phase-7.5.md`) — 18 test sections with steps/expected/actual/result/notes
+- [x] Local unsigned builds remain the default and unchanged
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
@@ -62,7 +71,7 @@ contradicts this checklist, this section is authoritative.
 - [ ] Multi-paste mode
 - [ ] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V; no customization UI)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
-- [ ] Notarization / DMG distribution / Developer ID signing
+- [ ] Completed Developer ID signing / notarization (scripts exist in Phase 7.5 but have not been run with real credentials — the app is not yet notarized or Gatekeeper-verified)
 - [ ] Encryption at rest
 - [ ] Crash session restoration
 - [ ] Favorites, pins, collections, tags
@@ -2627,6 +2636,37 @@ No-go if any of these remain unresolved:
 - temporary blobs are stored in Application Support;
 - session overflow protects saved rows from session eviction;
 - privacy text overstates network or storage guarantees.
+
+---
+
+## Phase 7.5 Summary
+
+Phase 7.5 added no user-facing features. It made the existing app testable and
+distributable outside the Mac App Store:
+
+- Release scripts added (`Scripts/release/`): build, sign, DMG, notarize, staple, verify
+- Hardened Runtime entitlements file added (`Resources/Entitlements.plist`) — minimal
+- Manual QA results template added (`QA/Manual-QA-Phase-7.5.md`) — 18 test sections
+- Local unsigned builds remain unchanged and fully functional
+- No new runtime dependencies, no networking, no analytics, no auto-update
+
+Important status notes:
+- The app is **not yet notarized**. Notarization scripts exist but have not been
+  run with real Apple Developer credentials.
+- The app has **not been verified through Gatekeeper** with a signed artifact.
+  The `spctl --assess` path has not been exercised end-to-end.
+- The app is **not Mac App Store ready** — no sandbox, no App Store entitlements.
+- **No Sparkle or auto-update** is present.
+
+### Next recommended phase
+
+Two candidates, chosen based on urgency:
+
+1. **Phase 8: shortcut customization** — let users rebind the global hotkey.
+   Currently Cmd+Shift+V is hardcoded and may conflict with other apps.
+
+2. **Phase 8: alpha QA fixes** — if manual QA (using the Phase 7.5 template)
+   surfaces bugs, those take priority over new features.
 
 ---
 

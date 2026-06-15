@@ -35,7 +35,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 7)
+## Current Scope (Phase 7.5)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -100,8 +100,9 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 - Rich text / HTML / URL capture
 - Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
 - Notifications
-- Notarization / DMG distribution
 - Metal rendering
+- Mac App Store build
+- Auto-update / Sparkle
 
 ## Privacy
 
@@ -220,6 +221,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 6: Explicit saved history (SwiftData)
 - [x] Phase 6.5: Storage polish, reliability, and manual QA hardening
 - [x] Phase 7: Preferences window and Launch at Login
+- [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
 
 ## Architecture
 
@@ -233,4 +235,28 @@ See [TESTING.md](TESTING.md) for the manual QA checklist.
 
 ## Build Status
 
-This is an unsigned local build. The `.app` bundle is not code-signed, not notarized, and not packaged as a DMG. macOS Gatekeeper will flag it on first launch on other machines. Run it locally or add signing later for distribution.
+Local unsigned builds are the default and always work:
+
+```
+swift test
+./Scripts/build-app.sh
+open .build/ClipboardManagerAllInOne.app
+```
+
+Release packaging scripts exist in `Scripts/release/` for Developer ID signing,
+DMG creation, notarization, and Gatekeeper verification. These are optional —
+they require real Apple Developer credentials and do not affect local builds.
+
+Launch at Login is most reliable in a signed `.app` bundle. Unsigned local
+builds may not register with `SMAppService`.
+
+See [Release/README.md](Release/README.md) for the full signed release flow.
+
+### Current limitations
+
+- No shortcut recorder (Cmd+Shift+V is hardcoded)
+- Text-only capture (no images, PDFs, or rich text)
+- No Mac App Store build
+- No auto-update mechanism
+- The app is not yet notarized — notarization scripts exist but require
+  Apple Developer credentials to run

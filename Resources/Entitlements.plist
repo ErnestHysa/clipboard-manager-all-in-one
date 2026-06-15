@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+        Minimal entitlements for Hardened Runtime.
+
+        Hardened Runtime is enabled by the --options runtime flag on codesign
+        (see Scripts/release/sign-app.sh). This file defines the entitlement
+        exceptions. This app needs none:
+
+        - No com.apple.security.get-task-allow
+            (would allow debugger attachment — excluded for distribution)
+        - No network entitlements
+            (no networking code exists in the codebase)
+        - No App Sandbox entitlements
+            (this app is not sandboxed; it needs direct pasteboard access,
+             Carbon hotkey registration, and CGEvent posting for paste-back)
+        - No Accessibility or Input Monitoring entitlements
+            (Accessibility is a TCC permission the user grants in
+             System Settings > Privacy & Security > Accessibility.
+             It is required only for Automatic Paste and is entirely optional.
+             There is no entitlement for it — the app requests trust at runtime
+             via AXIsProcessTrustedWithOptions.)
+
+        An empty entitlements dictionary means: Hardened Runtime is active with
+        no exceptions. This is the correct minimal configuration.
+    -->
+</dict>
+</plist>

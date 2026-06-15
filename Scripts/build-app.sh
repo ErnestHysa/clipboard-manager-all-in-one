@@ -53,6 +53,7 @@ cp "$PLIST" "$APP_BUNDLE/Contents/Info.plist"
 if [ -d "$PROJECT_DIR/Resources" ]; then
     find "$PROJECT_DIR/Resources" -mindepth 1 -maxdepth 1 \
         ! -name "Info.plist" \
+        ! -name "Entitlements.plist" \
         -exec cp -R {} "$APP_BUNDLE/Contents/Resources/" \; 2>/dev/null || true
 fi
 

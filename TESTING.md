@@ -500,3 +500,88 @@ Note: This is listed as a manual/edge-case TODO because reliably corrupting the 
 - [ ] Copy Only remains the default paste mode
 - [ ] Automatic Paste remains opt-in
 - [ ] No AX prompt fires on app launch or just from opening Preferences
+
+---
+
+## Phase 7.5 Release QA
+
+Phase 7.5 adds release tooling (signing, notarization, DMG packaging, verification)
+and a structured manual QA results template. No user-facing features changed.
+
+Full results template: [QA/Manual-QA-Phase-7.5.md](QA/Manual-QA-Phase-7.5.md)
+
+### Release scripts
+
+The scripts live in `Scripts/release/`. They are safe to run locally — signing
+and notarization exit cleanly with instructions if credentials are absent.
+
+| Script | Purpose |
+|--------|---------|
+| `build-release.sh` | Runs swift test + build-app.sh, copies app to Release/staging/ |
+| `sign-app.sh` | Signs with Developer ID Application + Hardened Runtime (requires `DEVELOPER_ID_APPLICATION`) |
+| `make-dmg.sh` | Creates a compressed read-only DMG with Applications symlink |
+| `notarize-dmg.sh` | Submits DMG to Apple via notarytool (requires credentials) |
+| `staple-and-verify.sh` | Staples notarization ticket, validates with spctl + codesign |
+| `verify-release.sh` | Verifies bundle structure, signature, entitlements, frameworks |
+
+See [Release/README.md](Release/README.md) for the full signed release flow.
+
+### Unsigned local QA
+
+Run the release build and verification on an unsigned build:
+
+```bash
+./Scripts/release/build-release.sh
+./Scripts/release/verify-release.sh
+```
+
+Expected for unsigned local builds:
+- verify-release.sh reports unsigned or ad-hoc signature (INFO, not FAIL)
+- No network entitlements present
+- get-task-allow absent (Hardened Runtime compatible entitlements file exists)
+- No embedded frameworks
+- No generated artifacts committed in Release/
+
+To enforce strict release gating (fail on unsigned):
+```bash
+RELEASE_STRICT=1 ./Scripts/release/verify-release.sh
+```
+
+### Signing / notarization verification
+
+Actual code signing and notarization require real Apple Developer credentials
+and cannot be fully tested in CI or local without them.
+
+What can be verified without credentials:
+- The entitlements file (`Resources/Entitlements.plist`) is valid and minimal
+- `sign-app.sh` exits with a clear error if `DEVELOPER_ID_APPLICATION` is unset
+- `sign-app.sh` exits with a clear error if no Developer ID cert is in the keychain
+- `notarize-dmg.sh` exits with setup instructions if credentials are absent
+- `verify-release.sh` correctly reports signature status for unsigned builds
+
+What requires real credentials:
+- `codesign` with a Developer ID Application certificate
+- `notarytool submit` to Apple's notarization service
+- `stapler staple` on a notarized DMG
+- `spctl --assess` passing on a signed, notarized, stapled DMG
+
+To test signing/notarization with real credentials, follow the flow in
+[Release/README.md](Release/README.md).
+
+### Entitlements checklist
+
+- [ ] `Resources/Entitlements.plist` exists and is valid XML
+- [ ] No `com.apple.security.get-task-allow`
+- [ ] No `com.apple.security.network.*` entitlements
+- [ ] No App Sandbox entitlements (app is intentionally not sandboxed)
+- [ ] No Accessibility / Input Monitoring entitlements (these are TCC permissions, not entitlements)
+- [ ] Accessibility is granted by the user in System Settings, documented in README
+
+### Phase 7.5 regression
+
+- [ ] `swift test` passes (163 tests)
+- [ ] `./Scripts/build-app.sh` produces a valid .app bundle
+- [ ] `./Scripts/release/build-release.sh` succeeds
+- [ ] `./Scripts/release/verify-release.sh` passes on the unsigned local build
+- [ ] App still launches and captures clipboard after rebuild
+- [ ] No new dependencies added
