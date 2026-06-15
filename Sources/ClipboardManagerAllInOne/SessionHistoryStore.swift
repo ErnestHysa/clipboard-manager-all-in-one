@@ -49,6 +49,53 @@ final class SessionHistoryStore: ObservableObject {
         entries.removeAll()
     }
 
+    // MARK: - Saved State (Phase 6)
+
+    /// Mark all session rows matching `contentHash` as saved, recording the
+    /// persistent record's UUID. Called when a session item is explicitly saved.
+    func markSaved(contentHash: String, savedEntryID: UUID) {
+        for i in entries.indices where entries[i].contentHash == contentHash {
+            entries[i].savedEntryID = savedEntryID
+        }
+    }
+
+    /// Clear the saved marker from session rows matching `contentHash`.
+    /// The on-disk record is not affected — only the in-memory session row.
+    func markUnsaved(contentHash: String) {
+        for i in entries.indices where entries[i].contentHash == contentHash {
+            entries[i].savedEntryID = nil
+        }
+    }
+
+    /// Clear the saved marker from session rows whose `savedEntryID` matches.
+    /// Used after deleting a saved record by UUID.
+    func markUnsaved(savedEntryID: UUID) {
+        for i in entries.indices where entries[i].savedEntryID == savedEntryID {
+            entries[i].savedEntryID = nil
+        }
+    }
+
+    /// Clear the saved marker from ALL session rows, regardless of contentHash.
+    /// The on-disk records are not affected. Used after "Clear Saved History".
+    func clearAllSavedMarkers() {
+        for i in entries.indices {
+            entries[i].savedEntryID = nil
+        }
+    }
+
+    /// Reconcile session saved markers against the saved store after launch.
+    /// Any session row whose contentHash is already saved gets marked, without
+    /// creating new saved records. This handles the case where a user copies
+    /// text that was previously saved.
+    func reconcileSavedState(against savedStore: SavedHistoryStore) {
+        for i in entries.indices {
+            let hash = entries[i].contentHash
+            if let saved = savedStore.savedEntry(forContentHash: hash) {
+                entries[i].savedEntryID = saved.id
+            }
+        }
+    }
+
     // MARK: - Accessors
 
     var count: Int { entries.count }

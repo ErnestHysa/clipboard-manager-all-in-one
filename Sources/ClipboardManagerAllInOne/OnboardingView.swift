@@ -73,12 +73,14 @@ struct OnboardingView: View {
         a server. No analytics. No telemetry. You can pause capture, exclude \
         apps, or clear the current session at any time.
 
-        Current MVP behavior:
-        • text-only capture
-        • current session is memory-only
-        • session clears when the app quits
-        • saved history is not implemented yet
-        • Automatic Paste is optional and requires Accessibility permission
+        How your data is handled:
+        \u{2022} text-only capture
+        \u{2022} current session is memory-only and clears when the app quits
+        \u{2022} saved items are persisted only when you explicitly save them
+        \u{2022} saved history is stored locally on disk, not encrypted beyond \
+        normal macOS account/FileVault protection
+        \u{2022} excluded apps are skipped before clipboard contents are read
+        \u{2022} Automatic Paste is optional and requires Accessibility permission
         """
     }
 

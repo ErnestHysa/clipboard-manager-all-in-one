@@ -110,6 +110,63 @@ final class SessionHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.last?.preview.title, "item1")
     }
 
+    // MARK: - Saved State (Phase 6)
+
+    func testMarkSavedSetsSavedEntryID() {
+        let store = SessionHistoryStore(limit: 100)
+        let entry = makeEntry(text: "save me")
+        store.add(entry)
+
+        let savedID = UUID()
+        store.markSaved(contentHash: entry.contentHash, savedEntryID: savedID)
+
+        XCTAssertEqual(store.entries.first?.savedEntryID, savedID)
+    }
+
+    func testMarkUnsavedClearsSavedEntryID() {
+        let store = SessionHistoryStore(limit: 100)
+        let entry = makeEntry(text: "unsave me")
+        store.add(entry)
+        store.markSaved(contentHash: entry.contentHash, savedEntryID: UUID())
+        XCTAssertNotNil(store.entries.first?.savedEntryID)
+
+        store.markUnsaved(contentHash: entry.contentHash)
+        XCTAssertNil(store.entries.first?.savedEntryID)
+    }
+
+    func testClearAllSavedMarkersRemovesAllMarkers() {
+        let store = SessionHistoryStore(limit: 100)
+        let e1 = makeEntry(text: "one")
+        let e2 = makeEntry(text: "two")
+        store.add(e1)
+        store.add(e2)
+        store.markSaved(contentHash: e1.contentHash, savedEntryID: UUID())
+        store.markSaved(contentHash: e2.contentHash, savedEntryID: UUID())
+
+        store.clearAllSavedMarkers()
+
+        for entry in store.entries {
+            XCTAssertNil(entry.savedEntryID)
+        }
+    }
+
+    func testSavedSessionItemCanStillBeEvicted() {
+        let store = SessionHistoryStore(limit: 10)
+        let target = makeEntry(text: "will be saved then evicted")
+        store.add(target)
+        store.markSaved(contentHash: target.contentHash, savedEntryID: UUID())
+        XCTAssertNotNil(store.entries.first?.savedEntryID)
+
+        // Fill past the limit to evict the saved item
+        for i in 0..<10 {
+            store.add(makeEntry(text: "overflow\(i)"))
+        }
+
+        // The saved session row should be gone (evicted)
+        XCTAssertNil(store.entries.first(where: { $0.contentHash == target.contentHash }))
+        XCTAssertEqual(store.count, 10)
+    }
+
     // MARK: - Helpers
 
     private func makeEntry(text: String) -> ClipboardEntry {

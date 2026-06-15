@@ -21,11 +21,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onOpenPrivacyNotice: (() -> Void)?
     var onManageExcludedApps: (() -> Void)?
     var onToggleExcludeCurrentApp: (() -> Void)?
+    var onOpenSavedHistory: (() -> Void)?
+    var onClearSavedHistory: (() -> Void)?
 
     /// Snapshot of the last external app, refreshed by the coordinator.
     private var lastExternalAppName: String?
     private var lastExternalAppBundleId: String?
     private var lastExternalAppExcluded: Bool = false
+
+    /// Whether SwiftData persistence is available.
+    private var savedHistoryAvailable: Bool = true
 
     init(settings: SettingsManager, privacy: PrivacyReminderManager) {
         self.settings = settings
@@ -76,6 +81,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         shortcutStatusItem.isHidden = true
         menu.addItem(shortcutStatusItem)
 
+        // Open Saved History…
+        let savedHistoryItem = NSMenuItem(
+            title: "Open Saved History\u{2026}",
+            action: #selector(openSavedHistory),
+            keyEquivalent: ""
+        )
+        savedHistoryItem.target = self
+        savedHistoryItem.isEnabled = true
+        savedHistoryItem.tag = MenuItemTags.openSavedHistory
+        menu.addItem(savedHistoryItem)
+
         menu.addItem(.separator())
 
         // Complete Setup… (only when onboarding is incomplete)
@@ -104,6 +120,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         sessionItem.isEnabled = false
         sessionItem.tag = MenuItemTags.sessionCount
         menu.addItem(sessionItem)
+
+        // Saved count (Phase 6)
+        let savedItem = NSMenuItem(title: "Saved: 0 items", action: nil, keyEquivalent: "")
+        savedItem.isEnabled = false
+        savedItem.tag = MenuItemTags.savedCount
+        menu.addItem(savedItem)
 
         // Paste mode toggle
         let pasteModeItem = NSMenuItem(
@@ -174,6 +196,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         clearItem.isEnabled = true
         menu.addItem(clearItem)
 
+        // Clear Saved History…
+        let clearSavedItem = NSMenuItem(
+            title: "Clear Saved History\u{2026}",
+            action: #selector(clearSavedHistory),
+            keyEquivalent: ""
+        )
+        clearSavedItem.target = self
+        clearSavedItem.isEnabled = true
+        clearSavedItem.tag = MenuItemTags.clearSavedHistory
+        menu.addItem(clearSavedItem)
+
         menu.addItem(.separator())
 
         // Quit
@@ -198,6 +231,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         refreshExcludeItem()
         refreshPauseLabel()
         refreshPasteModeMenu()
+        refreshSavedAvailability()
     }
 
     // MARK: - Public State Updates
@@ -208,6 +242,20 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if let item = menu.item(withTag: MenuItemTags.sessionCount) {
             item.title = "Session: \(count) item\(count == 1 ? "" : "s")"
         }
+    }
+
+    /// Update the saved count shown in the menu.
+    func updateSavedCount(_ count: Int) {
+        guard let menu = statusItem?.menu else { return }
+        if let item = menu.item(withTag: MenuItemTags.savedCount) {
+            item.title = "Saved: \(count) item\(count == 1 ? "" : "s")"
+        }
+    }
+
+    /// Enable/disable saved history items based on SwiftData availability.
+    func updateSavedAvailability(_ available: Bool) {
+        savedHistoryAvailable = available
+        refreshSavedAvailability()
     }
 
     /// Show or hide the shortcut registration status in the menu.
@@ -288,6 +336,28 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         item.isEnabled = true
     }
 
+    /// Enable/disable saved history menu items based on availability.
+    private func refreshSavedAvailability() {
+        guard let menu = statusItem?.menu else { return }
+
+        let openItem = menu.item(withTag: MenuItemTags.openSavedHistory)
+        let savedCountItem = menu.item(withTag: MenuItemTags.savedCount)
+        let clearItem = menu.item(withTag: MenuItemTags.clearSavedHistory)
+
+        if savedHistoryAvailable {
+            openItem?.title = "Open Saved History\u{2026}"
+            openItem?.isEnabled = true
+            clearItem?.title = "Clear Saved History\u{2026}"
+            clearItem?.isEnabled = true
+        } else {
+            openItem?.title = "Saved History Unavailable"
+            openItem?.isEnabled = false
+            if let item = savedCountItem { item.title = "Saved: unavailable" }
+            clearItem?.title = "Saved History Unavailable"
+            clearItem?.isEnabled = false
+        }
+    }
+
     // MARK: - Actions
 
     @objc private func openHistory() {
@@ -328,6 +398,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onToggleExcludeCurrentApp?()
     }
 
+    @objc private func openSavedHistory() {
+        onOpenSavedHistory?()
+    }
+
+    @objc private func clearSavedHistory() {
+        onClearSavedHistory?()
+    }
+
     @objc private func quit() {
         onQuit?()
     }
@@ -341,5 +419,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         static let enableAutoPaste = 103
         static let completeSetup = 104
         static let excludeCurrentApp = 105
+        static let openSavedHistory = 106
+        static let savedCount = 107
+        static let clearSavedHistory = 108
     }
 }

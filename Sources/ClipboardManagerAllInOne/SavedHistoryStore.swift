@@ -1,0 +1,221 @@
+import Foundation
+import SwiftData
+import Combine
+
+/// Owns the SwiftData-backed store for explicitly saved clipboard text.
+///
+/// Persistence is opt-in only. No clipboard capture writes here automatically.
+/// A record is created only when the user explicitly saves an item.
+///
+/// If SwiftData initialization fails at launch, the store enters an
+/// `unavailable` state: all mutating operations throw, `isSaved` returns
+/// false, and `savedCount` stays zero. The clipboard picker continues to work
+/// as a memory-only app in that case.
+@MainActor
+final class SavedHistoryStore: ObservableObject {
+
+    // MARK: - Status
+
+    enum PersistenceStatus: Equatable {
+        case available
+        case unavailable(String)
+    }
+
+    @Published private(set) var status: PersistenceStatus
+    @Published private(set) var savedCount: Int = 0
+
+    var isAvailable: Bool {
+        if case .available = status { return true }
+        return false
+    }
+
+    // MARK: - Storage
+
+    private let container: ModelContainer?
+    private let context: ModelContext?
+
+    // MARK: - Init (production)
+
+    /// Create the store backed by the on-disk SwiftData container under
+    /// Application Support. On failure, the store is created in an
+    /// `unavailable` state — the app continues to run memory-only.
+    static func makeDefault() -> SavedHistoryStore {
+        let directories = AppDirectories.shared
+        let storeURL = directories.persistentStoreURL
+
+        // Ensure the directory exists before SwiftData tries to open the store.
+        let fm = FileManager.default
+        let dir = storeURL.deletingLastPathComponent()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        do {
+            let schema = Schema([SavedHistoryEntry.self])
+            let config = ModelConfiguration(schema: schema, url: storeURL)
+            let container = try ModelContainer(for: schema, configurations: [config])
+            let store = SavedHistoryStore(container: container)
+            store.refreshCount()
+            return store
+        } catch {
+            let reason = "SwiftData initialization failed: \(error.localizedDescription)"
+            return SavedHistoryStore(failureReason: reason)
+        }
+    }
+
+    /// In-memory store for unit tests.
+    static func makeInMemory() -> SavedHistoryStore {
+        let schema = Schema([SavedHistoryEntry.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        do {
+            let container = try ModelContainer(for: schema, configurations: [config])
+            let store = SavedHistoryStore(container: container)
+            store.refreshCount()
+            return store
+        } catch {
+            // Unreachable in practice; tests would fail regardless.
+            return SavedHistoryStore(failureReason: "In-memory container failed: \(error)")
+        }
+    }
+
+    private init(container: ModelContainer) {
+        self.container = container
+        self.context = ModelContext(container)
+        self.status = .available
+    }
+
+    private init(failureReason: String) {
+        self.container = nil
+        self.context = nil
+        self.status = .unavailable(failureReason)
+    }
+
+    // MARK: - Save
+
+    /// Persist a session entry. If a saved record with the same contentHash
+    /// already exists, no duplicate is created and the existing record is
+    /// returned. The caller is responsible for marking the session row's
+    /// `savedEntryID`.
+    @discardableResult
+    func save(_ entry: ClipboardEntry) throws -> SavedHistoryEntry {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+
+        // Duplicate check by contentHash
+        if let existing = try fetchByContentHash(entry.contentHash) {
+            return existing
+        }
+
+        let saved = SavedHistoryEntry(
+            id: UUID(),
+            capturedAt: entry.capturedAt,
+            savedAt: Date(),
+            plainText: entry.searchText,
+            previewText: entry.preview.title,
+            sourceDisplayName: entry.source.displayName,
+            sourceBundleIdentifier: entry.source.bundleIdentifier,
+            contentHash: entry.contentHash
+        )
+        context.insert(saved)
+        try context.save()
+        refreshCount()
+        return saved
+    }
+
+    // MARK: - Delete
+
+    func delete(id: UUID) throws {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>(
+            predicate: #Predicate { $0.id == id }
+        )
+        for entry in try context.fetch(descriptor) {
+            context.delete(entry)
+        }
+        try context.save()
+        refreshCount()
+    }
+
+    func deleteByContentHash(_ hash: String) throws {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+        if let entry = try fetchByContentHash(hash) {
+            context.delete(entry)
+        }
+        try context.save()
+        refreshCount()
+    }
+
+    func clearAll() throws {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>()
+        for entry in try context.fetch(descriptor) {
+            context.delete(entry)
+        }
+        try context.save()
+        refreshCount()
+    }
+
+    // MARK: - Fetch
+
+    func fetchAll() throws -> [SavedHistoryEntry] {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>(
+            sortBy: [SortDescriptor(\.savedAt, order: .reverse)]
+        )
+        return try context.fetch(descriptor)
+    }
+
+    /// Case-insensitive search over plainText, previewText, and source app name.
+    /// Empty or whitespace-only query returns all saved entries (newest saved first).
+    func search(_ query: String) throws -> [SavedHistoryEntry] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return try fetchAll() }
+
+        let lower = trimmed.lowercased()
+        return try fetchAll().filter { entry in
+            entry.plainText.lowercased().contains(lower)
+                || entry.previewText.lowercased().contains(lower)
+                || (entry.sourceDisplayName?.lowercased().contains(lower) ?? false)
+        }
+    }
+
+    func isSaved(contentHash: String) -> Bool {
+        guard isAvailable else { return false }
+        return (try? fetchByContentHash(contentHash)) != nil
+    }
+
+    /// Look up a saved entry by contentHash. Returns nil if not found or
+    /// persistence is unavailable.
+    func savedEntry(forContentHash hash: String) -> SavedHistoryEntry? {
+        try? fetchByContentHash(hash)
+    }
+
+    // MARK: - Private
+
+    private func fetchByContentHash(_ hash: String) throws -> SavedHistoryEntry? {
+        guard let context else { return nil }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>(
+            predicate: #Predicate { $0.contentHash == hash }
+        )
+        return try context.fetch(descriptor).first
+    }
+
+    private func refreshCount() {
+        guard let context, isAvailable else {
+            savedCount = 0
+            return
+        }
+        let descriptor = FetchDescriptor<SavedHistoryEntry>()
+        savedCount = (try? context.fetchCount(descriptor)) ?? 0
+    }
+}
+
+// MARK: - Errors
+
+enum SavedHistoryError: LocalizedError {
+    case persistenceUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .persistenceUnavailable:
+            return "Saved History is unavailable. The app is running in memory-only mode."
+        }
+    }
+}

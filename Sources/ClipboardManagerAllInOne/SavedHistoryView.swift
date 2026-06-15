@@ -1,0 +1,207 @@
+import SwiftUI
+import SwiftData
+
+/// Management window for saved clipboard history.
+///
+/// Lists all saved entries (newest saved first), supports search, copy,
+/// paste (when allowed), delete, and clear-all. Text-only in Phase 6.
+struct SavedHistoryView: View {
+
+    let entries: [SavedHistoryEntry]
+    let savedCount: Int
+    let canPaste: Bool
+    let initialQuery: String
+    let onCopy: (SavedHistoryEntry) -> Void
+    let onPaste: (SavedHistoryEntry) -> Void
+    let onDelete: (SavedHistoryEntry) -> Void
+    let onClearAll: () -> Void
+    let onClose: () -> Void
+
+    @State private var searchText: String
+    @State private var selectedId: UUID?
+    @State private var feedback: String?
+
+    init(
+        entries: [SavedHistoryEntry],
+        savedCount: Int,
+        canPaste: Bool,
+        initialQuery: String = "",
+        onCopy: @escaping (SavedHistoryEntry) -> Void,
+        onPaste: @escaping (SavedHistoryEntry) -> Void,
+        onDelete: @escaping (SavedHistoryEntry) -> Void,
+        onClearAll: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.entries = entries
+        self.savedCount = savedCount
+        self.canPaste = canPaste
+        self.initialQuery = initialQuery
+        self.onCopy = onCopy
+        self.onPaste = onPaste
+        self.onDelete = onDelete
+        self.onClearAll = onClearAll
+        self.onClose = onClose
+        self._searchText = State(initialValue: initialQuery)
+    }
+
+    private var filtered: [SavedHistoryEntry] {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return entries }
+        let lower = trimmed.lowercased()
+        return entries.filter { e in
+            e.plainText.lowercased().contains(lower)
+                || e.previewText.lowercased().contains(lower)
+                || (e.sourceDisplayName?.lowercased().contains(lower) ?? false)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Search field
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search saved history\u{2026}", text: $searchText)
+                    .textFieldStyle(.plain)
+                if !searchText.isEmpty {
+                    Button(action: { searchText = "" }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(nsColor: .controlBackgroundColor))
+
+            Divider()
+
+            // List or empty state
+            if filtered.isEmpty {
+                emptyState
+            } else {
+                listView
+            }
+
+            Divider()
+
+            // Footer
+            footer
+        }
+        .frame(width: 520, height: 480)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Subviews
+
+    private var listView: some View {
+        List(filtered, selection: $selectedId) { entry in
+            SavedEntryRow(
+                entry: entry,
+                canPaste: canPaste,
+                onCopy: { onCopy(entry) },
+                onPaste: { onPaste(entry) },
+                onDelete: { onDelete(entry) }
+            )
+            .tag(entry.id)
+        }
+        .listStyle(.inset)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: searchText.isEmpty ? "star" : "magnifyingglass")
+                .font(.system(size: 32))
+                .foregroundStyle(.tertiary)
+            Text(searchText.isEmpty
+                 ? "No saved items yet."
+                 : "No saved results for '\(searchText)'.")
+                .font(.headline)
+            if searchText.isEmpty {
+                Text("Save items from the Quick Switcher with \u{2318}S or the star icon.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 16)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if let feedback {
+                Text(feedback)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !entries.isEmpty {
+                Button("Clear All Saved History\u{2026}", role: .destructive, action: onClearAll)
+            }
+            Button("Close", action: onClose)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+// MARK: - Saved Entry Row
+
+private struct SavedEntryRow: View {
+    let entry: SavedHistoryEntry
+    let canPaste: Bool
+    let onCopy: () -> Void
+    let onPaste: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.previewText)
+                    .font(.body)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 6) {
+                    if let app = entry.sourceDisplayName {
+                        Text(app)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\u{00B7}")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text("saved \(entry.savedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Actions
+            HStack(spacing: 4) {
+                Button("Copy", action: onCopy)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                if canPaste {
+                    Button("Paste", action: onPaste)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.borderless)
+                .help("Delete this saved item")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}

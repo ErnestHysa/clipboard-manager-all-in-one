@@ -37,6 +37,12 @@ final class AppDirectories {
         applicationSupportURL.appendingPathComponent("Blobs", isDirectory: true)
     }
 
+    /// SwiftData persistent store for saved clipboard history.
+    /// Phase 6 is text-only — no blobs are written here.
+    var persistentStoreURL: URL {
+        applicationSupportURL.appendingPathComponent("SavedHistory.store", isDirectory: false)
+    }
+
     // MARK: - Caches
 
     var cachesURL: URL {

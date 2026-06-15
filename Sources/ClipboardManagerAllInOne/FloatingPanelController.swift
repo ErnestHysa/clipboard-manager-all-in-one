@@ -86,6 +86,8 @@ final class FloatingPanelController {
     private func resetView() {
         guard let sessionStore = coordinator?.sessionStore else { return }
 
+        let savedAvailable = coordinator?.savedStore?.isAvailable ?? false
+
         let view = QuickSwitcherView(
             sessionStore: sessionStore,
             footerHint: Self.footerHintForCurrentMode(),
@@ -94,7 +96,14 @@ final class FloatingPanelController {
             },
             onDismiss: { [weak self] in
                 self?.hidePanel()
-            }
+            },
+            onToggleSave: { [weak self] entry in
+                self?.coordinator?.toggleSave(entry) ?? ""
+            },
+            onSearchSaved: { [weak self] query in
+                self?.coordinator?.showSavedHistory(query: query)
+            },
+            savedAvailable: savedAvailable
         )
 
         let hosting = NSHostingController(rootView: view)
@@ -107,12 +116,12 @@ final class FloatingPanelController {
         let mode = SettingsManager.shared.pasteMode
         switch mode {
         case .copyOnly:
-            return "Click or Return to copy, then press \u{2318}V"
+            return "Click or Return to copy, \u{2318}S to save"
         case .pasteDirectly:
             if AccessibilityPermissionController.isTrusted() {
-                return "Click or Return to paste"
+                return "Click or Return to paste, \u{2318}S to save"
             } else {
-                return "Click or Return to copy — Accessibility needed for automatic paste"
+                return "Click or Return to copy, \u{2318}S to save"
             }
         }
     }

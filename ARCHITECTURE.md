@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 5.5
+## 0. Implemented through Phase 6
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -39,9 +39,12 @@ contradicts this checklist, this section is authoritative.
 - [x] Active-application tracker for "Exclude <App>" menu labels
 - [x] Excluded apps management window
 - [x] Privacy Notice re-openable from the menu
+- [x] SwiftData saved history (explicit save only, text-only, survives relaunch)
+- [x] Saved History window with search, copy, delete, clear-all
+- [x] Quick Switcher star icon + Cmd+S for save/unsave
+- [x] Saved count in menu bar
 
 **Not implemented yet (deferred):**
-- [ ] Saved history (disk persistence via SwiftData)
 - [ ] Image / PDF / blob capture
 - [ ] Rich text / HTML / URL capture
 - [ ] Multi-paste mode
@@ -58,6 +61,16 @@ contradicts this checklist, this section is authoritative.
 - The current session is **memory-only**. No session blobs, no TempBlobs, no
   disk writes for current-session data. The `AppDirectories` session-blob
   directory is created but unused.
+- Saved history is **explicit opt-in only**. No clipboard capture writes to
+  the persistent store automatically. A record is created only when the user
+  explicitly saves an item from the Quick Switcher.
+- Saved history is **text-only** in Phase 6. No blobs, images, PDFs, or rich text.
+- Saved records survive quit/relaunch. The in-memory session does not.
+- Saved session rows are **not** protected from session eviction. The saved
+  record persists on disk, but the temporary session row may still be evicted
+  like any other session item when the 100-item limit is hit.
+- Saved history is **not encrypted** at rest beyond normal macOS account /
+  FileVault protection.
 - Reading `NSPasteboard` string contents does not require an explicit TCC
   permission, but macOS 15.4+ may show a transient pasteboard access banner.
   Reads may return nil for concealed/transient content. All nil reads are
@@ -70,8 +83,9 @@ contradicts this checklist, this section is authoritative.
 - Developer ID signing and DMG distribution are a future plan, not current
   MVP completion. The app currently builds as an unsigned SwiftPM executable
   bundled into a minimal `.app`.
-- Saved items protection from session eviction is moot — saved history does
-  not exist yet.
+
+**Next recommended phase:** Phase 6.5 (storage polish and manual QA) or
+Phase 7 (launch at login + lightweight preferences).
 
 ---
 
@@ -2370,22 +2384,19 @@ Expected work:
 
 ---
 
-## 19.5. Next Recommended Phase
+## 19.5. Phase 6 Status — Implemented
 
 ### Phase 6: Explicit Saved History with SwiftData
 
-Only after privacy/onboarding (Phase 5.5) and app exclusions are validated in
-daily use.
+**Status: COMPLETE.** Implemented as described with the following decisions:
 
-Scope:
-1. SwiftData model for persisted clipboard entries (text-only initially).
-2. Explicit "Save" action per session item — nothing is auto-persisted.
-3. Saved entries stored under `~/Library/Application Support/<bundle-id>/`.
-4. Saved items protected from session eviction.
-5. Saved history searchable from the Quick Switcher (merged with session).
-6. Delete individual saved items, clear all saved history.
-7. Storage size cap and user-visible storage management.
-8. Launch-at-login via `SMAppService.mainApp` (separate opt-in).
+1. SwiftData model `SavedHistoryEntry` — text-only (no blob, rich text, or image fields).
+2. Explicit save only — no clipboard capture writes to the persistent store automatically.
+3. Saved entries stored under `~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store`.
+4. Saved session rows are NOT protected from session eviction — the on-disk record persists, but the in-memory session row can be evicted like any other.
+5. Quick Switcher remains session-first. Saved items are NOT merged into the session list. When search has no session results, a "Search Saved History..." link is shown.
+6. Saved History window supports search, copy, paste (when allowed), delete individual items, and clear-all with confirmation.
+7. Storage size cap and launch-at-login are deferred to Phase 6.5 / Phase 7.
 
 Out of scope for Phase 6:
 - Image/PDF/blob capture (Phase 7+).
@@ -2395,12 +2406,11 @@ Out of scope for Phase 6:
 - Full preferences window.
 - iCloud sync.
 
-Preconditions before starting Phase 6:
-- Onboarding flow manually validated on a clean install.
-- App exclusions validated across multiple source apps.
-- No capture occurs before privacy acknowledgement.
-- Copy-only mode works without any permission.
-- Automatic Paste falls back gracefully without Accessibility.
+---
+
+## 19.6. Next Recommended Phase
+
+Phase 6.5: storage polish and manual QA, or Phase 7: launch at login + lightweight preferences.
 
 ---
 

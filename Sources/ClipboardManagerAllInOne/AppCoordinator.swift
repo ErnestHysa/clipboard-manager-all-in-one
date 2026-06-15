@@ -13,11 +13,13 @@ final class AppCoordinator {
     private var menuBarController: MenuBarController?
     private var clipboardMonitor: ClipboardMonitor?
     private(set) var sessionStore: SessionHistoryStore!
+    private(set) var savedStore: SavedHistoryStore!
     private var shortcutManager: ShortcutManager?
     private var panelController: FloatingPanelController?
     private var pasteController: PasteController?
     private var onboardingController: OnboardingWindowController?
     private var excludedAppsController: ExcludedAppsWindowController?
+    private var savedHistoryController: SavedHistoryWindowController?
     private var activeAppTracker: ActiveApplicationTracker?
 
     /// The app that was frontmost before the Quick Switcher appeared.
@@ -25,12 +27,14 @@ final class AppCoordinator {
     /// which forces paste-back to fall back to copy-only.
     private(set) var previousApp: NSRunningApplication?
 
-    // Cancellable for observing session store changes
+    // Cancellables for observing store changes
     private var sessionObserver: AnyCancellable?
+    private var savedObserver: AnyCancellable?
 
     init() {}
 
     func start() {
+        setupSavedStore()
         setupSessionStore()
         setupMenuBar()
         setupClipboardMonitor()
@@ -55,9 +59,23 @@ final class AppCoordinator {
 
     // MARK: - Setup
 
+    private func setupSavedStore() {
+        let store = SavedHistoryStore.makeDefault()
+        self.savedStore = store
+
+        savedObserver = store.$savedCount
+            .receive(on: RunLoop.main)
+            .sink { [weak self] count in
+                self?.menuBarController?.updateSavedCount(count)
+            }
+    }
+
     private func setupSessionStore() {
         let store = SessionHistoryStore(limit: settings.sessionHistoryLimit)
         self.sessionStore = store
+
+        // Mark session rows whose content was already saved in a previous session.
+        store.reconcileSavedState(against: savedStore)
 
         sessionObserver = store.$entries
             .receive(on: RunLoop.main)
@@ -98,10 +116,18 @@ final class AppCoordinator {
         controller.onToggleExcludeCurrentApp = { [weak self] in
             self?.toggleExcludeCurrentApp()
         }
+        controller.onOpenSavedHistory = { [weak self] in
+            self?.showSavedHistory(query: nil)
+        }
+        controller.onClearSavedHistory = { [weak self] in
+            self?.clearSavedHistory()
+        }
         controller.onQuit = {
             NSApp.terminate(nil)
         }
         controller.updateSessionCount(0)
+        controller.updateSavedCount(savedStore.savedCount)
+        controller.updateSavedAvailability(savedStore.isAvailable)
         controller.refreshPasteModeMenu()
         self.menuBarController = controller
     }
@@ -296,6 +322,75 @@ final class AppCoordinator {
     private func performClearSession() {
         sessionStore.clear()
         clipboardMonitor?.mostRecentEntry = nil
+    }
+
+    // MARK: - Saved History (Phase 6)
+
+    /// Toggle the saved state of a session entry. Called from the Quick Switcher.
+    /// Returns a short feedback message for the UI.
+    @discardableResult
+    func toggleSave(_ entry: ClipboardEntry) -> String {
+        guard savedStore.isAvailable else {
+            return "Saved History is unavailable"
+        }
+
+        if entry.savedEntryID != nil {
+            // Unsave
+            do {
+                try savedStore.deleteByContentHash(entry.contentHash)
+                sessionStore.markUnsaved(contentHash: entry.contentHash)
+                return "Removed from Saved"
+            } catch {
+                return "Could not remove from Saved"
+            }
+        } else {
+            // Save
+            do {
+                let saved = try savedStore.save(entry)
+                sessionStore.markSaved(contentHash: entry.contentHash, savedEntryID: saved.id)
+                return "Saved"
+            } catch {
+                return "Could not save"
+            }
+        }
+    }
+
+    func showSavedHistory(query: String?) {
+        let controller = SavedHistoryWindowController(
+            savedStore: savedStore,
+            sessionStore: sessionStore,
+            settings: settings
+        )
+        controller.show(initialQuery: query)
+        self.savedHistoryController = controller
+    }
+
+    private func clearSavedHistory() {
+        guard savedStore.isAvailable else { return }
+
+        let count = savedStore.savedCount
+        let alert = NSAlert()
+        alert.messageText = "Clear Saved History"
+        if count > 0 {
+            alert.informativeText = "Delete all \(count) saved items? This cannot be undone."
+        } else {
+            alert.informativeText = "Saved History is already empty."
+        }
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete All")
+        alert.addButton(withTitle: "Cancel")
+
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            do {
+                try savedStore.clearAll()
+                sessionStore.clearAllSavedMarkers()
+            } catch {
+                #if DEBUG
+                print("[AppCoordinator] Failed to clear saved history: \(error)")
+                #endif
+            }
+        }
     }
 
     // MARK: - Capture Handling

@@ -7,16 +7,17 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (71 tests):
+Current test suites (90 tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
-- `SessionHistoryStoreTests` — add/clear/remove/limit boundary at 100 and 101
+- `SessionHistoryStoreTests` — add/clear/remove/limit boundary, saved-state marking, eviction of saved rows
 - `PasteboardAccessControllerTests` — safe reads, changeCount, empty pasteboard
 - `PasteControllerTests` — copy-only writes, direct paste fallbacks, self-write suppression
 - `PasteModeTests` — default is copyOnly, persistence, unknown value fallback
 - `ChangeCountSuppressionTests` — suppression arming and release
 - `ClipboardMonitorTests` — self-write suppression behavior
+- `SavedHistoryStoreTests` — save/fetch/delete/clearAll/search/duplicate-hash, in-memory SwiftData
 - `PrivacyReminderManagerTests` — onboarding defaults, acknowledgement persistence, reset, transition
 - `ExcludedAppsTests` — add/remove/clear, duplicate prevention, nil safety, persistence
 - `CapturePolicyTests` — excluded source skipped, non-excluded captured, nil/empty bundle ID never excluded
@@ -254,3 +255,100 @@ defaults delete com.nousresearch.ClipboardManagerAllInOne 2>/dev/null
 - [ ] Onboarding state persists (does not reappear)
 - [ ] Excluded apps persist across relaunch
 - [ ] Paste mode persists across relaunch
+
+## Phase 6 Manual QA
+
+### Saved History Basic
+
+- [ ] Copy text A
+- [ ] Open Quick Switcher (Cmd+Shift+V)
+- [ ] Save A with star icon or Cmd+S
+- [ ] Confirm "Saved" feedback appears briefly
+- [ ] Confirm star icon fills (yellow)
+- [ ] Confirm saved count in menu bar increments
+- [ ] Quit and relaunch the app
+- [ ] Confirm current session is empty
+- [ ] Open Saved History from menu
+- [ ] Confirm A is still present in the list
+
+### Save / Unsave Toggle
+
+- [ ] Copy text, open Quick Switcher
+- [ ] Save with Cmd+S — confirm "Saved" feedback
+- [ ] Press Cmd+S again — confirm "Removed from Saved" feedback
+- [ ] Confirm star icon toggles empty/filled
+- [ ] Click star icon with mouse — toggles without closing panel or pasting
+- [ ] Click row body — performs copy/paste as before (star state unchanged)
+
+### Duplicate Save
+
+- [ ] Copy the same text twice (deduplicated in session)
+- [ ] Save the item
+- [ ] Confirm only one saved record exists in Saved History window
+- [ ] Unsave and re-save — still only one record
+
+### Delete Saved Item
+
+- [ ] Open Saved History window
+- [ ] Delete one saved item (trash button)
+- [ ] Confirm it disappears from the list
+- [ ] Confirm saved count decrements
+- [ ] Confirm matching session row's star clears (if still in session)
+
+### Clear Saved History
+
+- [ ] Save multiple items
+- [ ] Use "Clear Saved History..." from menu or Saved History window
+- [ ] Confirm confirmation alert appears with correct count
+- [ ] Cancel — confirm records are NOT deleted
+- [ ] Trigger again, confirm "Delete All"
+- [ ] Confirm all saved records are deleted
+- [ ] Confirm saved count is 0
+
+### Saved History Search
+
+- [ ] Save several items with different text
+- [ ] Search in Saved History window
+- [ ] Confirm results filter by text content (case-insensitive)
+- [ ] Confirm results filter by source app name if available
+- [ ] Clear search — confirm all saved items are shown (newest first)
+
+### Saved History Copy / Paste
+
+- [ ] Open Saved History
+- [ ] Click Copy on a saved item
+- [ ] Confirm text is on clipboard (paste elsewhere with Cmd+V)
+- [ ] If Automatic Paste is enabled and Accessibility is trusted:
+  - [ ] Click Paste — confirm it switches to previous app and pastes
+- [ ] If Copy Only: Paste button is not shown
+
+### Privacy — Memory vs Disk
+
+- [ ] Copy text WITHOUT saving
+- [ ] Quit and relaunch
+- [ ] Confirm text is gone (session is memory-only)
+- [ ] Save text explicitly
+- [ ] Quit and relaunch
+- [ ] Confirm saved text remains in Saved History
+
+### Quick Switcher Saved Affordance
+
+- [ ] Open Quick Switcher and search for text that has no session results
+- [ ] Confirm "Search Saved History..." link appears (if SwiftData available)
+- [ ] Click it — confirm Saved History window opens with query pre-filled
+
+### SwiftData Unavailable Fallback
+
+- [ ] (If testable) Remove store file permissions or simulate failure
+- [ ] Confirm menu shows "Saved History Unavailable"
+- [ ] Confirm saved history items are disabled
+- [ ] Confirm clipboard picker still works as memory-only
+
+### Regression
+
+- [ ] Onboarding still gates capture on fresh defaults
+- [ ] App exclusions still skip before content read
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Quick Switcher still opens with Cmd+Shift+V
+- [ ] Session remains capped at 100

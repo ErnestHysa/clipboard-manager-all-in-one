@@ -35,24 +35,43 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 5.5)
+## Current Scope (Phase 6)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
 - In-memory session history (max 100 items, oldest evicted on overflow)
 - Quick Switcher panel (420x480, near cursor, keyboard-first)
+- Explicit saved history backed by SwiftData (opt-in, text-only)
 - Copy Only default paste mode (no permission needed)
 - Optional Automatic Paste (requires Accessibility, opt-in)
 - First-launch privacy acknowledgement (capture does not start until acknowledged)
 - App exclusions (clipboard changes from excluded apps are skipped before content is read)
 - Pause/resume capture
-- Clear current session
+- Clear current session / clear saved history
 - Deduplication (same text copied twice is not added twice)
 - Global shortcut Cmd+Shift+V via Carbon
 
+## Saved History
+
+Saved history is an explicit, opt-in feature. Clipboard items are NOT automatically persisted.
+
+- Items only reach disk when you explicitly save them from the Quick Switcher (star icon or Cmd+S).
+- The current session remains memory-only and clears on quit.
+- Saved items survive quit/relaunch.
+- Saved history is text-only (no images, PDFs, or rich text).
+- Duplicate content is not saved twice — same text is de-duplicated by content hash.
+- Saved items can be searched, deleted, or bulk-cleared from the Saved History window.
+
+Storage location:
+
+```
+~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store
+```
+
+If SwiftData fails to initialize, the app falls back to memory-only mode and saved history menu items are disabled with a "Saved History Unavailable" label.
+
 ## Not Implemented Yet (Deferred)
 
-- Saved history (disk persistence via SwiftData)
 - Image / PDF / blob capture
 - Rich text / HTML / URL capture
 - Preferences window
@@ -68,7 +87,9 @@ swift build
 - Nothing is sent to a server. No analytics, telemetry, cloud sync, or advertising code.
 - Text clipboard contents are captured only after you acknowledge the privacy notice.
 - The current session is memory-only. Quitting the app clears it completely.
-- Saved history is not implemented yet — nothing is written to disk.
+- Saved history is persistent and stored locally on disk. Only items you explicitly save are persisted.
+- Saved history is not encrypted beyond normal macOS account / FileVault protection.
+- Clear Saved History deletes saved records, but secure deletion is not guaranteed.
 - Excluded apps are skipped before clipboard contents are read.
 - Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
 - No networking code exists in the codebase.
@@ -139,6 +160,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 4.6: MVP validation and hardening
 - [x] Phase 5: Accessibility-gated direct paste-back
 - [x] Phase 5.5: Privacy onboarding and app exclusions
+- [x] Phase 6: Explicit saved history (SwiftData)
 
 ## Architecture
 
