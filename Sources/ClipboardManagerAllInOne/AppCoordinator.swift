@@ -11,6 +11,8 @@ final class AppCoordinator {
     private var menuBarController: MenuBarController?
     private var clipboardMonitor: ClipboardMonitor?
     private(set) var sessionStore: SessionHistoryStore!
+    private var shortcutManager: ShortcutManager?
+    private var panelController: FloatingPanelController?
 
     // Cancellable for observing session store changes
     private var sessionObserver: AnyCancellable?
@@ -21,10 +23,13 @@ final class AppCoordinator {
         setupSessionStore()
         setupMenuBar()
         setupClipboardMonitor()
+        setupShortcut()
+        setupPanel()
     }
 
     func stop() {
         clipboardMonitor?.stop()
+        shortcutManager?.cleanup()
     }
 
     // MARK: - Setup
@@ -33,7 +38,6 @@ final class AppCoordinator {
         let store = SessionHistoryStore(limit: settings.sessionHistoryLimit)
         self.sessionStore = store
 
-        // Observe changes and update menu bar session count
         sessionObserver = store.$entries
             .receive(on: RunLoop.main)
             .sink { [weak self] entries in
@@ -69,10 +73,30 @@ final class AppCoordinator {
         monitor.start()
     }
 
+    private func setupShortcut() {
+        let manager = ShortcutManager()
+        manager.onTrigger = { [weak self] in
+            self?.openHistory()
+        }
+        manager.register()
+        self.shortcutManager = manager
+
+        if let error = manager.lastError {
+            #if DEBUG
+            print("[ShortcutManager] \(error)")
+            #endif
+        }
+    }
+
+    private func setupPanel() {
+        let controller = FloatingPanelController(coordinator: self)
+        self.panelController = controller
+    }
+
     // MARK: - Actions
 
     private func openHistory() {
-        // Phase 4: open Quick Switcher
+        panelController?.showPanel()
     }
 
     private func handlePauseToggle() {
@@ -110,6 +134,15 @@ final class AppCoordinator {
 
         #if DEBUG
         print("[ClipboardMonitor] Captured: \(entry.preview.title) (\(sessionStore.count) items)")
+        #endif
+    }
+
+    // MARK: - Copy-Back (Phase 4.5 — stub for now)
+
+    func copyEntryBack(_ entry: ClipboardEntry) {
+        // Phase 4.5: write text to pasteboard with self-write suppression
+        #if DEBUG
+        print("[CopyBack] Stub: \(entry.preview.title)")
         #endif
     }
 }

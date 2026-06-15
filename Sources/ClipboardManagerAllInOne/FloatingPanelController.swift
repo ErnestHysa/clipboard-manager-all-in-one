@@ -1,0 +1,135 @@
+import AppKit
+import SwiftUI
+
+/// Manages the Quick Switcher floating panel.
+///
+/// Creates an NSPanel hosting SwiftUI, positions it near the cursor,
+/// and handles show/hide. The panel uses floating level and can join
+/// all Spaces including fullscreen auxiliaries.
+@MainActor
+final class FloatingPanelController {
+
+    private weak var coordinator: AppCoordinator?
+    private var panel: NSPanel?
+    private var hostingController: NSHostingController<QuickSwitcherView>?
+
+    static let panelWidth: CGFloat = 420
+    static let panelHeight: CGFloat = 480
+    private let margin: CGFloat = 8
+
+    init(coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    // MARK: - Show / Hide
+
+    func toggle() {
+        if panel?.isVisible == true {
+            hidePanel()
+        } else {
+            showPanel()
+        }
+    }
+
+    func showPanel() {
+        if panel == nil {
+            createPanel()
+        }
+
+        // Reset the view for clean state each time
+        resetView()
+
+        positionNearCursor()
+        panel?.makeKeyAndOrderFront(nil)
+    }
+
+    func hidePanel() {
+        panel?.orderOut(nil)
+    }
+
+    // MARK: - Panel Creation
+
+    private func createPanel() {
+        let rect = NSRect(
+            x: 0,
+            y: 0,
+            width: Self.panelWidth,
+            height: Self.panelHeight
+        )
+
+        let panel = NSPanel(
+            contentRect: rect,
+            styleMask: [.titled, .fullSizeContentView, .closable],
+            backing: .buffered,
+            defer: false
+        )
+
+        panel.title = "Clipboard History"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = NSColor.windowBackgroundColor
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+
+        self.panel = panel
+    }
+
+    private func resetView() {
+        guard let sessionStore = coordinator?.sessionStore else { return }
+
+        let view = QuickSwitcherView(
+            sessionStore: sessionStore,
+            onSelect: { [weak self] entry in
+                self?.handleSelect(entry)
+            },
+            onDismiss: { [weak self] in
+                self?.hidePanel()
+            }
+        )
+
+        let hosting = NSHostingController(rootView: view)
+        panel?.contentViewController = hosting
+        self.hostingController = hosting
+    }
+
+    // MARK: - Positioning
+
+    /// Positions the panel near the cursor, clamped to the screen's visibleFrame.
+    private func positionNearCursor() {
+        guard let panel = panel else { return }
+
+        let mouseLocation = NSEvent.mouseLocation
+
+        // Find the screen containing the cursor
+        let screen = NSScreen.screens.first { screen in
+            NSMouseInRect(mouseLocation, screen.frame, false)
+        } ?? NSScreen.main ?? NSScreen.screens.first
+
+        guard let screen = screen else { return }
+
+        let visibleFrame = screen.visibleFrame
+        let panelSize = panel.frame.size
+
+        // Center on cursor
+        var x = mouseLocation.x - panelSize.width / 2
+        var y = mouseLocation.y - panelSize.height / 2
+
+        // Clamp to visible frame with margin
+        x = max(visibleFrame.minX + margin, min(x, visibleFrame.maxX - panelSize.width - margin))
+        y = max(visibleFrame.minY + margin, min(y, visibleFrame.maxY - panelSize.height - margin))
+
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    // MARK: - Selection
+
+    private func handleSelect(_ entry: ClipboardEntry) {
+        coordinator?.copyEntryBack(entry)
+        hidePanel()
+    }
+}
