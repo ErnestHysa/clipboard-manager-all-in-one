@@ -7,6 +7,7 @@ import SwiftUI
 struct QuickSwitcherView: View {
 
     @ObservedObject var sessionStore: SessionHistoryStore
+    let footerHint: String
     let onSelect: (ClipboardEntry) -> Void
     let onDismiss: () -> Void
 
@@ -133,7 +134,7 @@ struct QuickSwitcherView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("Click or Return to copy · Esc to close")
+            Text(footerHint)
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

@@ -7,13 +7,16 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (40 tests):
+Current test suites (54 tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
 - `SessionHistoryStoreTests` — add/clear/remove/limit boundary at 100 and 101
 - `PasteboardAccessControllerTests` — safe reads, changeCount, empty pasteboard
 - `ClipboardMonitorTests` — self-write suppression arming
+- `PasteModeTests` — default is copyOnly, persistence, unknown value fallback
+- `PasteControllerTests` — copy-only does not post CGEvents, AX-missing fallback, nil previousApp fallback, item always written
+- `ChangeCountSuppressionTests` — changeCount-based suppression, writer returns changeCount
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -103,11 +106,73 @@ open .build/ClipboardManagerAllInOne.app
 - [ ] No session data in ~/Library/Caches/com.local.clipboard-manager-all-in-one/SessionBlobs/ (should be empty)
 - [ ] No session data in ~/Library/Application Support/com.local.clipboard-manager-all-in-one/Blobs/ (should be empty)
 
+### Paste Mode Menu
+
+- [ ] Menu shows "Paste Mode: Copy Only" by default
+- [ ] Clicking it changes to "Paste Mode: Automatic Paste"
+- [ ] Clicking again changes back to "Paste Mode: Copy Only"
+- [ ] Switching to Automatic Paste triggers the system Accessibility prompt (first time only)
+- [ ] "Enable Automatic Paste..." item appears when mode is Automatic Paste and AX is not granted
+- [ ] Clicking "Enable Automatic Paste..." opens System Settings > Privacy & Security > Accessibility
+- [ ] After granting AX and relaunching, "Enable Automatic Paste..." is hidden
+- [ ] Paste mode persists across quit/relaunch
+
+### Copy-Only Mode
+
+- [ ] Set Paste Mode to Copy Only
+- [ ] Copy text A in TextEdit
+- [ ] Copy text B in TextEdit
+- [ ] Open switcher (Cmd+Shift+V)
+- [ ] Select A
+- [ ] Confirmation says "Copied — press Cmd+V to paste"
+- [ ] Panel closes after ~0.9s
+- [ ] Press Cmd+V in TextEdit — text A pastes
+- [ ] No CGEvent is posted (check console — no "Cmd+V posted" message)
+
+### Automatic Paste Without Accessibility
+
+- [ ] Set Paste Mode to Automatic Paste
+- [ ] Do NOT grant Accessibility permission
+- [ ] Select an item from the switcher
+- [ ] Confirmation says "Automatic paste needs Accessibility permission. Item copied instead."
+- [ ] No CGEvent paste is attempted (check console)
+- [ ] Item is on the clipboard — manual Cmd+V works
+
+### Automatic Paste With Accessibility
+
+- [ ] Grant Accessibility permission to the app in System Settings
+- [ ] Quit and relaunch the app if macOS requires it
+- [ ] Set Paste Mode to Automatic Paste
+- [ ] Copy text A in TextEdit
+- [ ] Copy text B in TextEdit
+- [ ] In TextEdit, press Cmd+Shift+V, select A
+- [ ] Panel hides immediately (no 0.9s confirmation)
+- [ ] Text A pastes directly into TextEdit
+- [ ] Repeat in a Safari text field
+- [ ] Repeat in Notes
+- [ ] Repeat in Terminal
+- [ ] Repeat from fullscreen Safari/TextEdit if possible
+- [ ] Repeat on secondary display if available
+- [ ] Console shows "[PasteController] Cmd+V posted: true"
+
+### Failure Cases
+
+- [ ] Open switcher from the menu bar (not the hotkey)
+- [ ] Select an item
+- [ ] Fallback to copy-only (previousApp is nil when opened from menu)
+- [ ] Confirmation says "Copied — press Cmd+V to paste"
+- [ ] Quit the target app (e.g. TextEdit) before selecting an item
+- [ ] Open switcher via hotkey from another app
+- [ ] Select an item — falls back to copy-only (previousApp terminated)
+- [ ] No duplicate capture appears from the app's own pasteboard write
+
 ---
 
 ## Known Limitations
 
-- **Direct auto-paste is not implemented.** The app copies the selected item to the clipboard; the user must press Cmd+V manually.
+- **Some apps may refuse synthetic paste.** Certain sandboxed apps, password fields, or security-focused input fields may ignore synthetic Cmd+V events. In those cases, the item is still on the clipboard — press Cmd+V manually.
+- **Menu-opened switcher cannot direct-paste.** When the Quick Switcher is opened from the menu bar (not the global hotkey), there is no reliable previous app to reactivate, so paste-back always falls back to copy-only.
+- **Activation timing is best-effort.** The app polls for up to 300ms waiting for the previous app to become frontmost. If activation is slow (rare), the item remains on the clipboard.
 - **Saved history is not implemented.** Session history is in-memory only and is cleared on quit.
 - **Only plain text is supported.** Images, PDFs, files, rich text, and URLs are not captured.
 - **Outside-click dismissal is limited.** The panel does not dismiss when clicking outside it (no global mouse monitor). Use Escape or select an item to close.

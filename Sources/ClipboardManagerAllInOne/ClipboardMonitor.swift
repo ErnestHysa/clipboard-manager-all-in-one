@@ -25,6 +25,7 @@ final class ClipboardMonitor {
 
     private var lastChangeCount: Int
     private var selfWriteUntil: Date?
+    private var suppressedChangeCounts: Set<Int> = []
     private var pendingSource: ClipboardSource?
     private var pendingMarkers: PasteboardMarkers?
 
@@ -78,7 +79,16 @@ final class ClipboardMonitor {
         pendingMarkers = markers
         pendingSource = ClipboardNormalizer.sourceFromFrontmostApp(markers: markers)
 
-        // Self-write suppression: skip capture of our own copy-back writes
+        // Self-write suppression: skip capture of our own copy-back writes.
+        // Primary mechanism: exact changeCount match (set by suppressChangeCount).
+        if suppressedChangeCounts.contains(currentCount) {
+            suppressedChangeCounts.remove(currentCount)
+            pendingSource = nil
+            pendingMarkers = nil
+            return
+        }
+        // Fallback mechanism: time window (covers edge cases where the
+        // changeCount-based suppression wasn't armed or raced).
         if let until = selfWriteUntil, Date() < until {
             pendingSource = nil
             pendingMarkers = nil
@@ -152,5 +162,19 @@ final class ClipboardMonitor {
     func armSelfWriteSuppression() {
         selfWriteUntil = Date().addingTimeInterval(0.5)
         lastChangeCount = accessController.currentChangeCount
+    }
+
+    /// Suppress capture for a specific changeCount.
+    /// Called right after PasteboardWriter writes, using the returned changeCount.
+    /// This is more precise than the time-window approach because it targets
+    /// the exact pasteboard revision produced by our own write.
+    func suppressChangeCount(_ count: Int) {
+        suppressedChangeCounts.insert(count)
+        lastChangeCount = count
+    }
+
+    /// Whether a specific changeCount is currently suppressed.
+    var isSuppressedChangeCount: Bool {
+        !suppressedChangeCounts.isEmpty
     }
 }

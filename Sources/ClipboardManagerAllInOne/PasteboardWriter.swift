@@ -15,17 +15,19 @@ final class PasteboardWriter {
 
     /// Write the text content of an entry to the pasteboard.
     /// Clears the pasteboard first to ensure a clean write.
-    func writeText(from entry: ClipboardEntry) {
+    /// Returns the pasteboard changeCount after writing, or nil if nothing was written.
+    func writeText(from entry: ClipboardEntry) -> Int? {
         // Find the primary text from the entry
         guard let text = primaryText(from: entry) else {
             #if DEBUG
             print("[PasteboardWriter] No text found in entry")
             #endif
-            return
+            return nil
         }
 
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        return pasteboard.changeCount
     }
 
     /// Extract the primary text string from a ClipboardEntry.

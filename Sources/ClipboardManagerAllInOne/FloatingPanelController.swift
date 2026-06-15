@@ -88,6 +88,7 @@ final class FloatingPanelController {
 
         let view = QuickSwitcherView(
             sessionStore: sessionStore,
+            footerHint: Self.footerHintForCurrentMode(),
             onSelect: { [weak self] entry in
                 self?.handleSelect(entry)
             },
@@ -99,6 +100,21 @@ final class FloatingPanelController {
         let hosting = NSHostingController(rootView: view)
         panel?.contentViewController = hosting
         self.hostingController = hosting
+    }
+
+    /// Compute the footer hint based on the current paste mode and AX status.
+    private static func footerHintForCurrentMode() -> String {
+        let mode = SettingsManager.shared.pasteMode
+        switch mode {
+        case .copyOnly:
+            return "Click or Return to copy, then press \u{2318}V"
+        case .pasteDirectly:
+            if AccessibilityPermissionController.isTrusted() {
+                return "Click or Return to paste"
+            } else {
+                return "Click or Return to copy — Accessibility needed for automatic paste"
+            }
+        }
     }
 
     // MARK: - Positioning
@@ -133,16 +149,17 @@ final class FloatingPanelController {
     // MARK: - Selection
 
     private func handleSelect(_ entry: ClipboardEntry) {
-        coordinator?.copyEntryBack(entry)
-        showCopyConfirmation()
+        Task { [weak self] in
+            await self?.coordinator?.handleSelection(entry)
+        }
     }
 
-    /// Replace panel content with a brief confirmation, then close.
-    private func showCopyConfirmation() {
+    /// Replace panel content with a brief confirmation, then close after 0.9s.
+    func showConfirmation(message: String) {
         guard let panel = panel else { return }
 
         panel.contentViewController = NSHostingController(
-            rootView: CopyConfirmationView()
+            rootView: CopyConfirmationView(message: message)
         )
 
         closeWorkItem?.cancel()
@@ -157,14 +174,17 @@ final class FloatingPanelController {
 // MARK: - Copy Confirmation View
 
 private struct CopyConfirmationView: View {
+    let message: String
+
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 36))
                 .foregroundStyle(.green)
-            Text("Copied — press \u{2318}V to paste")
+            Text(message)
                 .font(.headline)
                 .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
         }
         .frame(width: FloatingPanelController.panelWidth, height: FloatingPanelController.panelHeight)
         .background(Color(nsColor: .windowBackgroundColor))

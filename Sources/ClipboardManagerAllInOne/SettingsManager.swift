@@ -33,8 +33,19 @@ final class SettingsManager {
         set { defaults.set(newValue, forKey: Keys.sessionHistoryLimit) }
     }
 
+    // MARK: - Paste Mode
+
+    var pasteMode: PasteMode {
+        get {
+            let raw = defaults.string(forKey: Keys.pasteMode) ?? PasteMode.copyOnly.rawValue
+            return PasteMode(rawValue: raw) ?? .copyOnly
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.pasteMode) }
+    }
+
     private enum Keys {
         static let isPaused = "isPaused"
         static let sessionHistoryLimit = "sessionHistoryLimit"
+        static let pasteMode = "pasteMode"
     }
 }

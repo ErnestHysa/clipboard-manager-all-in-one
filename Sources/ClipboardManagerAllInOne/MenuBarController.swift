@@ -12,6 +12,8 @@ final class MenuBarController: NSObject {
     // Callbacks wired by AppCoordinator
     var onOpenHistory: (() -> Void)?
     var onTogglePause: (() -> Void)?
+    var onTogglePasteMode: (() -> Void)?
+    var onEnableAutomaticPaste: (() -> Void)?
     var onClearSession: (() -> Void)?
     var onQuit: (() -> Void)?
 
@@ -79,23 +81,41 @@ final class MenuBarController: NSObject {
         sessionItem.tag = MenuItemTags.sessionCount
         menu.addItem(sessionItem)
 
+        // Paste mode toggle
+        let pasteModeItem = NSMenuItem(
+            title: "Paste Mode: \(settings.pasteMode.displayName)",
+            action: #selector(togglePasteMode),
+            keyEquivalent: ""
+        )
+        pasteModeItem.target = self
+        pasteModeItem.isEnabled = true
+        pasteModeItem.tag = MenuItemTags.pasteMode
+        menu.addItem(pasteModeItem)
+
+        // Enable Automatic Paste (only visible when AX is not trusted
+        // but mode is set to pasteDirectly)
+        let enableItem = NSMenuItem(
+            title: "Enable Automatic Paste\u{2026}",
+            action: #selector(enableAutomaticPaste),
+            keyEquivalent: ""
+        )
+        enableItem.target = self
+        enableItem.isEnabled = true
+        enableItem.tag = MenuItemTags.enableAutoPaste
+        enableItem.isHidden = true
+        menu.addItem(enableItem)
+
         menu.addItem(.separator())
 
         // Clear Current Session
         let clearItem = NSMenuItem(
-            title: "Clear Current Session…",
+            title: "Clear Current Session\u{2026}",
             action: #selector(clearSession),
             keyEquivalent: ""
         )
         clearItem.target = self
         clearItem.isEnabled = true
         menu.addItem(clearItem)
-
-        // Preferences (disabled stub)
-        let prefsItem = NSMenuItem(title: "Preferences…", action: nil, keyEquivalent: ",")
-        prefsItem.keyEquivalentModifierMask = [.command]
-        prefsItem.isEnabled = false
-        menu.addItem(prefsItem)
 
         menu.addItem(.separator())
 
@@ -147,6 +167,23 @@ final class MenuBarController: NSObject {
         }
     }
 
+    /// Refresh the paste mode label and the "Enable Automatic Paste" item
+    /// based on the current settings and Accessibility trust state.
+    func refreshPasteModeMenu() {
+        guard let menu = statusItem?.menu else { return }
+
+        if let modeItem = menu.item(withTag: MenuItemTags.pasteMode) {
+            modeItem.title = "Paste Mode: \(settings.pasteMode.displayName)"
+        }
+
+        if let enableItem = menu.item(withTag: MenuItemTags.enableAutoPaste) {
+            // Show only when the user has enabled pasteDirectly but AX is not trusted.
+            let needsAX = settings.pasteMode == .pasteDirectly
+                          && !AccessibilityPermissionController.isTrusted()
+            enableItem.isHidden = !needsAX
+        }
+    }
+
     // MARK: - Actions
 
     @objc private func openHistory() {
@@ -157,6 +194,14 @@ final class MenuBarController: NSObject {
         settings.isPaused.toggle()
         refreshPauseLabel()
         onTogglePause?()
+    }
+
+    @objc private func togglePasteMode() {
+        onTogglePasteMode?()
+    }
+
+    @objc private func enableAutomaticPaste() {
+        onEnableAutomaticPaste?()
     }
 
     @objc private func clearSession() {
@@ -172,5 +217,7 @@ final class MenuBarController: NSObject {
     private enum MenuItemTags {
         static let sessionCount = 100
         static let shortcutStatus = 101
+        static let pasteMode = 102
+        static let enableAutoPaste = 103
     }
 }

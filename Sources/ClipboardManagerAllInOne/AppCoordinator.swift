@@ -13,6 +13,12 @@ final class AppCoordinator {
     private(set) var sessionStore: SessionHistoryStore!
     private var shortcutManager: ShortcutManager?
     private var panelController: FloatingPanelController?
+    private var pasteController: PasteController?
+
+    /// The app that was frontmost before the Quick Switcher appeared.
+    /// Captured when the global hotkey fires. Nil when opened from the menu bar,
+    /// which forces paste-back to fall back to copy-only.
+    private(set) var previousApp: NSRunningApplication?
 
     // Cancellable for observing session store changes
     private var sessionObserver: AnyCancellable?
@@ -49,10 +55,18 @@ final class AppCoordinator {
     private func setupMenuBar() {
         let controller = MenuBarController(settings: settings)
         controller.onOpenHistory = { [weak self] in
+            // Menu-opened: no reliable previous app for direct paste.
+            self?.previousApp = nil
             self?.openHistory()
         }
         controller.onTogglePause = { [weak self] in
             self?.handlePauseToggle()
+        }
+        controller.onTogglePasteMode = { [weak self] in
+            self?.handlePasteModeToggle()
+        }
+        controller.onEnableAutomaticPaste = {
+            AccessibilityPermissionController.openAccessibilitySettings()
         }
         controller.onClearSession = { [weak self] in
             self?.clearSession()
@@ -61,6 +75,7 @@ final class AppCoordinator {
             NSApp.terminate(nil)
         }
         controller.updateSessionCount(0)
+        controller.refreshPasteModeMenu()
         self.menuBarController = controller
     }
 
@@ -76,6 +91,7 @@ final class AppCoordinator {
     private func setupShortcut() {
         let manager = ShortcutManager()
         manager.onTrigger = { [weak self] in
+            self?.capturePreviousAppBeforeShowingSwitcher()
             self?.openHistory()
         }
         manager.register()
@@ -93,6 +109,14 @@ final class AppCoordinator {
     private func setupPanel() {
         let controller = FloatingPanelController(coordinator: self)
         self.panelController = controller
+
+        let paste = PasteController(
+            settings: settings,
+            monitor: clipboardMonitor!,
+            writer: PasteboardWriter(),
+            panelController: controller
+        )
+        self.pasteController = paste
     }
 
     // MARK: - Actions
@@ -103,6 +127,39 @@ final class AppCoordinator {
 
     private func handlePauseToggle() {
         // Monitor reads settings.isPaused on each poll.
+    }
+
+    // MARK: - Paste Mode
+
+    private func handlePasteModeToggle() {
+        switch settings.pasteMode {
+        case .copyOnly:
+            settings.pasteMode = .pasteDirectly
+            if !AccessibilityPermissionController.isTrusted() {
+                // Trigger the system AX prompt once. Non-blocking — the user
+                // grants permission in System Settings at their own pace.
+                AccessibilityPermissionController.requestPromptIfNeeded()
+            }
+        case .pasteDirectly:
+            settings.pasteMode = .copyOnly
+        }
+        menuBarController?.refreshPasteModeMenu()
+    }
+
+    // MARK: - Previous App Capture
+
+    /// Capture the frontmost app before showing the Quick Switcher.
+    /// If the frontmost app is us (the menu bar accessory), set nil so
+    /// paste-back falls back to copy-only safely.
+    private func capturePreviousAppBeforeShowingSwitcher() {
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let ourPID = NSRunningApplication.current.processIdentifier
+
+        if frontmost?.processIdentifier == ourPID {
+            previousApp = nil
+        } else {
+            previousApp = frontmost
+        }
     }
 
     private func clearSession() {
@@ -139,16 +196,11 @@ final class AppCoordinator {
         #endif
     }
 
-    // MARK: - Copy-Back (Phase 4.5)
+    // MARK: - Selection / Paste-Back (Phase 5)
 
-    func copyEntryBack(_ entry: ClipboardEntry) {
-        // Arm self-write suppression BEFORE writing to prevent re-capture
-        clipboardMonitor?.armSelfWriteSuppression()
-
-        // Write the text to the pasteboard
-        let writer = PasteboardWriter()
-        writer.writeText(from: entry)
-
-        print("[CopyBack] Copied: \(entry.preview.title) — press \u{2318}V to paste")
+    /// Called by FloatingPanelController when the user selects an item.
+    /// Routes through PasteController which handles copy-only or direct paste.
+    func handleSelection(_ entry: ClipboardEntry) async {
+        await pasteController?.handleSelection(entry: entry, previousApp: previousApp)
     }
 }
