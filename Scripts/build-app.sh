@@ -25,6 +25,17 @@ if [ ! -f "$EXECUTABLE" ]; then
     exit 1
 fi
 
+# Validate Info.plist has LSUIElement before bundling
+PLIST="$PROJECT_DIR/Resources/Info.plist"
+if [ ! -f "$PLIST" ]; then
+    echo "ERROR: Info.plist not found at $PLIST"
+    exit 1
+fi
+if ! /usr/libexec/PlistBuddy -c "Print :LSUIElement" "$PLIST" 2>/dev/null | grep -qi "true"; then
+    echo "ERROR: Info.plist is missing LSUIElement=true — app would show a Dock icon."
+    exit 1
+fi
+
 # Remove old bundle
 rm -rf "$APP_BUNDLE"
 
@@ -32,11 +43,28 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
-# Copy executable
+# Copy executable into Contents/MacOS
 cp "$EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
-# Copy Info.plist
-cp "$PROJECT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+# Copy Info.plist into Contents/
+cp "$PLIST" "$APP_BUNDLE/Contents/Info.plist"
+
+# Copy any resources from Resources/ (excluding Info.plist) into Contents/Resources
+if [ -d "$PROJECT_DIR/Resources" ]; then
+    find "$PROJECT_DIR/Resources" -mindepth 1 -maxdepth 1 \
+        ! -name "Info.plist" \
+        -exec cp -R {} "$APP_BUNDLE/Contents/Resources/" \; 2>/dev/null || true
+fi
+
+# Verify the bundle is well-formed
+if [ ! -f "$APP_BUNDLE/Contents/MacOS/$APP_NAME" ]; then
+    echo "ERROR: Executable not copied to Contents/MacOS"
+    exit 1
+fi
+if [ ! -f "$APP_BUNDLE/Contents/Info.plist" ]; then
+    echo "ERROR: Info.plist not copied to Contents/"
+    exit 1
+fi
 
 echo ""
 echo "Build complete: $APP_BUNDLE"

@@ -17,6 +17,12 @@ final class PasteboardReader {
         self.pasteboard = pasteboard
     }
 
+    /// Current changeCount of the backing pasteboard.
+    /// Does NOT read content — this is a safe integer comparison.
+    var changeCount: Int {
+        pasteboard.changeCount
+    }
+
     /// Check whether the pasteboard currently has a readable string.
     func hasReadableText() -> Bool {
         let types = pasteboard.types ?? []

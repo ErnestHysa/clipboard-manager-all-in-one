@@ -96,11 +96,9 @@ struct QuickSwitcherView: View {
                 EntryRow(entry: entry)
                     .tag(entry.id)
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        onSelect(entry)
-                    }
                     .onTapGesture {
                         selection = entry.id
+                        onSelect(entry)
                     }
             }
             .listStyle(.plain)
@@ -135,7 +133,7 @@ struct QuickSwitcherView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("Return to copy · Esc to close")
+            Text("Click or Return to copy · Esc to close")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

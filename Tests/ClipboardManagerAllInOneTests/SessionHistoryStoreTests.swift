@@ -82,6 +82,34 @@ final class SessionHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.count, 10)
     }
 
+    // MARK: - Limit Boundary (Phase 4.6)
+
+    func testLimitAtExactly100DoesNotEvict() {
+        let store = SessionHistoryStore(limit: 100)
+        for i in 0..<100 {
+            store.add(makeEntry(text: "item\(i)"))
+        }
+        XCTAssertEqual(store.count, 100)
+        // item0 (oldest) should still be present
+        XCTAssertNotNil(store.entries.first(where: { $0.preview.title == "item0" }))
+        // item99 (newest) should be first
+        XCTAssertEqual(store.entries.first?.preview.title, "item99")
+    }
+
+    func testLimitAt101EvictsOldest() {
+        let store = SessionHistoryStore(limit: 100)
+        for i in 0..<101 {
+            store.add(makeEntry(text: "item\(i)"))
+        }
+        XCTAssertEqual(store.count, 100)
+        // item0 (oldest) should be evicted
+        XCTAssertNil(store.entries.first(where: { $0.preview.title == "item0" }))
+        // item100 (newest) should be first
+        XCTAssertEqual(store.entries.first?.preview.title, "item100")
+        // item1 (second oldest) should still be present (now last)
+        XCTAssertEqual(store.entries.last?.preview.title, "item1")
+    }
+
     // MARK: - Helpers
 
     private func makeEntry(text: String) -> ClipboardEntry {

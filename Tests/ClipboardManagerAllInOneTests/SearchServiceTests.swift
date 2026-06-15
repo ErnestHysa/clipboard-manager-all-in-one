@@ -18,6 +18,12 @@ final class SearchServiceTests: XCTestCase {
         XCTAssertEqual(results.count, 3)
     }
 
+    func testNewlineOnlyQueryReturnsAll() {
+        let entries = makeEntries(["alpha", "beta", "gamma"])
+        let results = search.search(query: "\n\n  \n", in: entries)
+        XCTAssertEqual(results.count, 3)
+    }
+
     func testCaseInsensitiveMatch() {
         let entries = makeEntries(["Hello World", "Goodbye"])
         let results = search.search(query: "hello", in: entries)

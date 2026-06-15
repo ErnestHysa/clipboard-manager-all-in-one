@@ -1,0 +1,68 @@
+import AppKit
+import Foundation
+
+/// PasteboardAccessController provides privacy-aware access to NSPasteboard.
+///
+/// PRIVACY DISTINCTION:
+///
+/// - Polling `NSPasteboard.general.changeCount` does NOT read clipboard contents.
+///   It is an integer comparison that does not trigger macOS pasteboard privacy
+///   indicators and does not require any content access permission.
+///
+/// - Reading string contents via `string(forType:)` DOES access clipboard content.
+///   On macOS 15.4+, the system may show a transient pasteboard access banner
+///   (e.g. "Clipboard Manager pasted from AppName") when content is read.
+///   The read itself does not fail due to privacy restrictions — it may return
+///   nil if no compatible content is available, the pasteboard is empty, or the
+///   content was concealed by a password manager.
+///
+/// This controller wraps reads so failures are logged clearly and never crash.
+/// It does not implement a permission UI — that is deferred per MVP scope.
+@MainActor
+final class PasteboardAccessController {
+
+    private let reader: PasteboardReader
+
+    init(reader: PasteboardReader = PasteboardReader()) {
+        self.reader = reader
+    }
+
+    /// Convenience init with a specific pasteboard (useful for testing).
+    init(pasteboard: NSPasteboard) {
+        self.reader = PasteboardReader(pasteboard: pasteboard)
+    }
+
+    /// Check the pasteboard changeCount without reading content.
+    /// This is safe and does not trigger any privacy indicators.
+    var currentChangeCount: Int {
+        // changeCount is a lightweight integer — no content access occurs.
+        reader.changeCount
+    }
+
+    /// Safely read plain text from the pasteboard.
+    /// Returns nil if the read fails or no text is available.
+    /// Logs a clear non-fatal message on every nil return.
+    func safeReadPlainText() -> String? {
+        if let text = reader.readPlainText() {
+            return text
+        }
+        // Non-fatal: this is expected for image/file-only clipboard states,
+        // empty pasteboards, or concealed content from password managers.
+        logNonFatal("No readable plain text on pasteboard (may be empty, non-text, or concealed).")
+        return nil
+    }
+
+    /// Inspect pasteboard marker types without reading content strings.
+    func inspectMarkers() -> PasteboardMarkers {
+        reader.inspectMarkers()
+    }
+
+    /// Check whether the pasteboard has a readable string type.
+    func hasReadableText() -> Bool {
+        reader.hasReadableText()
+    }
+
+    private func logNonFatal(_ message: String) {
+        print("[PasteboardAccess] \(message)")
+    }
+}

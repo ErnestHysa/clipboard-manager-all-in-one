@@ -54,6 +54,13 @@ final class MenuBarController: NSObject {
         openItem.isEnabled = true
         menu.addItem(openItem)
 
+        // Shortcut status (shown only if hotkey registration failed)
+        let shortcutStatusItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        shortcutStatusItem.tag = MenuItemTags.shortcutStatus
+        shortcutStatusItem.isEnabled = false
+        shortcutStatusItem.isHidden = true
+        menu.addItem(shortcutStatusItem)
+
         menu.addItem(.separator())
 
         // Capturing / Paused toggle
@@ -126,6 +133,20 @@ final class MenuBarController: NSObject {
         }
     }
 
+    /// Show or hide the shortcut registration status in the menu.
+    func updateShortcutStatus(available: Bool) {
+        guard let menu = statusItem?.menu else { return }
+        if let item = menu.item(withTag: MenuItemTags.shortcutStatus) {
+            if available {
+                item.isHidden = true
+            } else {
+                item.title = "Shortcut unavailable (\u{2318}\u{21E7}V may be in use)"
+                item.isEnabled = false
+                item.isHidden = false
+            }
+        }
+    }
+
     // MARK: - Actions
 
     @objc private func openHistory() {
@@ -150,5 +171,6 @@ final class MenuBarController: NSObject {
 
     private enum MenuItemTags {
         static let sessionCount = 100
+        static let shortcutStatus = 101
     }
 }

@@ -81,10 +81,12 @@ final class AppCoordinator {
         manager.register()
         self.shortcutManager = manager
 
+        // Reflect registration status in the menu bar
+        let isAvailable = manager.isRegistered
+        menuBarController?.updateShortcutStatus(available: isAvailable)
+
         if let error = manager.lastError {
-            #if DEBUG
             print("[ShortcutManager] \(error)")
-            #endif
         }
     }
 
@@ -147,8 +149,6 @@ final class AppCoordinator {
         let writer = PasteboardWriter()
         writer.writeText(from: entry)
 
-        #if DEBUG
-        print("[CopyBack] Copied: \(entry.preview.title)")
-        #endif
+        print("[CopyBack] Copied: \(entry.preview.title) — press \u{2318}V to paste")
     }
 }

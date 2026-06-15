@@ -12,6 +12,7 @@ final class FloatingPanelController {
     private weak var coordinator: AppCoordinator?
     private var panel: NSPanel?
     private var hostingController: NSHostingController<QuickSwitcherView>?
+    private var closeWorkItem: DispatchWorkItem?
 
     static let panelWidth: CGFloat = 420
     static let panelHeight: CGFloat = 480
@@ -32,6 +33,9 @@ final class FloatingPanelController {
     }
 
     func showPanel() {
+        closeWorkItem?.cancel()
+        closeWorkItem = nil
+
         if panel == nil {
             createPanel()
         }
@@ -130,6 +134,39 @@ final class FloatingPanelController {
 
     private func handleSelect(_ entry: ClipboardEntry) {
         coordinator?.copyEntryBack(entry)
-        hidePanel()
+        showCopyConfirmation()
+    }
+
+    /// Replace panel content with a brief confirmation, then close.
+    private func showCopyConfirmation() {
+        guard let panel = panel else { return }
+
+        panel.contentViewController = NSHostingController(
+            rootView: CopyConfirmationView()
+        )
+
+        closeWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.hidePanel()
+        }
+        closeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: workItem)
+    }
+}
+
+// MARK: - Copy Confirmation View
+
+private struct CopyConfirmationView: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(.green)
+            Text("Copied — press \u{2318}V to paste")
+                .font(.headline)
+                .foregroundStyle(.primary)
+        }
+        .frame(width: FloatingPanelController.panelWidth, height: FloatingPanelController.panelHeight)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }

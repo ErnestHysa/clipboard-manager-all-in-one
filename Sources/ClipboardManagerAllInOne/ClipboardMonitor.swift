@@ -15,7 +15,7 @@ import Foundation
 @MainActor
 final class ClipboardMonitor {
 
-    private let reader: PasteboardReader
+    private let accessController: PasteboardAccessController
     private let normalizer = ClipboardNormalizer()
     private let deduplicationEngine = DeduplicationEngine()
     private let settings: SettingsManager
@@ -34,17 +34,20 @@ final class ClipboardMonitor {
     /// Most recent captured entry, used for deduplication.
     var mostRecentEntry: ClipboardEntry?
 
-    init(reader: PasteboardReader = PasteboardReader(), settings: SettingsManager) {
-        self.reader = reader
+    init(
+        accessController: PasteboardAccessController = PasteboardAccessController(),
+        settings: SettingsManager
+    ) {
+        self.accessController = accessController
         self.settings = settings
-        self.lastChangeCount = NSPasteboard.general.changeCount
+        self.lastChangeCount = accessController.currentChangeCount
     }
 
     // MARK: - Lifecycle
 
     func start() {
         guard pollTimer == nil else { return }
-        lastChangeCount = NSPasteboard.general.changeCount
+        lastChangeCount = accessController.currentChangeCount
 
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -63,15 +66,15 @@ final class ClipboardMonitor {
     // MARK: - Polling
 
     private func poll() {
-        let currentCount = NSPasteboard.general.changeCount
+        let currentCount = accessController.currentChangeCount
 
         guard currentCount != lastChangeCount else { return }
 
         // Update before any early returns so we don't keep re-triggering
         lastChangeCount = currentCount
 
-        // Snapshot frontmost app immediately at change detection time
-        let markers = reader.inspectMarkers()
+        // Snapshot markers immediately at change detection time
+        let markers = accessController.inspectMarkers()
         pendingMarkers = markers
         pendingSource = ClipboardNormalizer.sourceFromFrontmostApp(markers: markers)
 
@@ -112,9 +115,9 @@ final class ClipboardMonitor {
             return
         }
 
-        // Read text only for MVP
-        guard reader.hasReadableText(),
-              let text = reader.readPlainText() else {
+        // Read text only for MVP (privacy-aware: logs non-fatal on nil)
+        guard accessController.hasReadableText(),
+              let text = accessController.safeReadPlainText() else {
             return
         }
 
@@ -137,10 +140,17 @@ final class ClipboardMonitor {
 
     // MARK: - Self-Write Suppression
 
+    /// Whether self-write suppression is currently active.
+    /// Used to prevent the monitor from re-capturing its own copy-back writes.
+    var isSelfWriteSuppressed: Bool {
+        guard let until = selfWriteUntil else { return false }
+        return Date() < until
+    }
+
     /// Called before the app writes to the pasteboard (copy-back).
     /// Sets a suppression window so the monitor doesn't capture its own write.
     func armSelfWriteSuppression() {
         selfWriteUntil = Date().addingTimeInterval(0.5)
-        lastChangeCount = NSPasteboard.general.changeCount
+        lastChangeCount = accessController.currentChangeCount
     }
 }

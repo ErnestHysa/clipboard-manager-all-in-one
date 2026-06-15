@@ -43,6 +43,32 @@ final class ClipboardPreviewTests: XCTestCase {
         // Multiline is not collapsed, just trimmed
     }
 
+    // MARK: - Multiline Truncation (Phase 4.6)
+
+    func testMultilineUnderLimitPreserved() {
+        let text = "line one\nline two\nline three"
+        let result = ClipboardPreview.truncateForTitle(text)
+        XCTAssertEqual(result, text)
+    }
+
+    func testMultilineOverLimitTruncated() {
+        let text = String(repeating: "abcdefghij\n", count: 10) // 110 chars
+        let result = ClipboardPreview.truncateForTitle(text)
+        XCTAssertTrue(result.hasSuffix("…"))
+        XCTAssertEqual(result.count, 61) // 60 chars + ellipsis
+    }
+
+    func testMultilineWithLeadingTrailingNewlinesTrimmed() {
+        let result = ClipboardPreview.truncateForTitle("\n\nhello world\n\n")
+        XCTAssertEqual(result, "hello world")
+    }
+
+    func testMultilineTrailingWhitespaceDoesNotAffectTruncation() {
+        let text = "actual content here\n  \n  "
+        let result = ClipboardPreview.truncateForTitle(text)
+        XCTAssertEqual(result, "actual content here")
+    }
+
     func testCustomMaxLength() {
         let result = ClipboardPreview.truncateForTitle("Hello World", maxLength: 5)
         XCTAssertEqual(result, "Hello…")
