@@ -1,0 +1,2445 @@
+# ARCHITECTURE.md
+## Native macOS Clipboard Manager
+
+**Document status:** Revised source of truth for implementation  
+**Revision reason:** Updated after senior macOS engineering review  
+**Minimum target:** macOS 15 Sequoia  
+**Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
+**Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1  
+**Author context:** Solo developer  
+**Last updated:** 2026-06-15
+
+---
+
+## Table of Contents
+
+1. [Product Vision](#1-product-vision)
+2. [Recommended V1 Scope](#2-recommended-v1-scope)
+3. [App Surfaces](#3-app-surfaces)
+4. [User Experience](#4-user-experience)
+5. [Shortcut Strategy](#5-shortcut-strategy)
+6. [Clipboard System](#6-clipboard-system)
+7. [History Model](#7-history-model)
+8. [Data Model](#8-data-model)
+9. [Storage Architecture](#9-storage-architecture)
+10. [Technical Architecture](#10-technical-architecture)
+11. [Data Flow](#11-data-flow)
+12. [Paste-Back Strategy](#12-paste-back-strategy)
+13. [Metal Decision](#13-metal-decision)
+14. [Privacy and Security](#14-privacy-and-security)
+15. [Performance Strategy](#15-performance-strategy)
+16. [Error Handling and Recovery](#16-error-handling-and-recovery)
+17. [Testing Strategy](#17-testing-strategy)
+18. [Build Phases](#18-build-phases)
+19. [Distribution Plan](#19-distribution-plan)
+20. [Open Questions](#20-open-questions)
+21. [Implementation Guardrails](#21-implementation-guardrails)
+
+---
+
+## 1. Product Vision
+
+### Product Promise
+
+The clipboard history macOS should have shipped: invisible until needed, fast when invoked, and trustworthy because it is local-first, explicit about what it stores, and honest about macOS permission behavior.
+
+### Target User
+
+Power users who copy and paste constantly: developers, writers, designers, researchers, and anyone who has lost a piece of copied text to a single careless copy. The user does not want a complicated productivity suite. They want to summon something copied recently and get back to the previous app quickly.
+
+### Core Pain Point
+
+`⌘V` only pastes the last copied item. Copying something new replaces the previous item. A clipboard manager restores the recent working context without forcing the user to hunt through source documents, browser tabs, chats, or code windows.
+
+### Main Product Loop
+
+Copy something → the app notices the pasteboard changed → if capture is allowed and the source is not excluded, the app records a normalized entry → user presses the configured shortcut → Quick Switcher appears → user selects an item → the app places that item on the pasteboard → if Accessibility permission is granted and direct paste is enabled, the app attempts to paste it into the previously active app → otherwise the item remains copied and the user presses `⌘V`.
+
+The loop should feel instant. It must also be honest: direct paste is best-effort, not guaranteed.
+
+### Apple-Like Principles
+
+- **Invisible by default.** The app lives in the menu bar and appears only when invoked.
+- **One thing, well.** The daily interface is the Quick Switcher. Management surfaces stay secondary.
+- **Native feel.** Use AppKit for macOS integration and SwiftUI for view composition.
+- **No surprises.** No hidden network activity, no analytics, no telemetry, no undisclosed disk persistence.
+- **User owns their data.** Everything is local. The user can pause capture, exclude apps, clear the session, delete saved history, and inspect storage.
+- **Ask only when needed.** Clipboard access, Accessibility for auto-paste, and launch at login are separate decisions.
+- **Graceful degradation.** If pasteboard access or Accessibility is denied, the shortcut and copy-only behavior still work.
+
+### Non-Goals for V1
+
+- Cloud sync or iCloud sync
+- AI summarization, smart categorization, semantic embeddings, or remote processing
+- Browser extension
+- Mobile companion app
+- Team/shared clipboard features
+- Full-fidelity preservation of every private pasteboard type
+- Finder cut/move semantics preservation
+- Unknown raw UTI capture by default
+- Multi-paste mode
+- Arbitrary shortcut recorder
+- Thumbnail generation
+- Metal rendering
+- Automatic software updates
+- Mac App Store distribution
+- Encryption at rest
+- Secure deletion guarantees
+- Session persistence across quit or crash
+
+---
+
+## 2. Recommended V1 Scope
+
+### Build in V1
+
+- Background clipboard monitor using `NSPasteboard.general.changeCount` polling.
+- Pasteboard access handling for macOS 15.4+ using `NSPasteboard.accessBehavior` where available.
+- Current session history:
+  - metadata and text representations in memory;
+  - temporary binary blobs only in an app-specific cache directory;
+  - cleared on normal quit, explicit clear, and next-launch cleanup after crash.
+- Quick Switcher:
+  - keyboard-first;
+  - single selection;
+  - single copy/paste action;
+  - no multi-paste in v1.
+- Menu bar app:
+  - custom `NSStatusItem`;
+  - `NSMenu`;
+  - pause/resume;
+  - session count;
+  - clear session;
+  - open management window;
+  - preferences.
+- Paste-back:
+  - copy selected item to pasteboard;
+  - optionally simulate `⌘V` into previous app;
+  - requires Accessibility;
+  - falls back to copy-only.
+- Saved history:
+  - explicit user save only;
+  - persisted with SwiftData;
+  - saved blobs under Application Support.
+- Basic search:
+  - session search in memory;
+  - saved search via SwiftData predicates.
+- App exclusions:
+  - user-managed list;
+  - applied before reading full pasteboard content when possible.
+- Privacy onboarding:
+  - clipboard access explanation;
+  - temporary cache explanation;
+  - saved plaintext explanation;
+  - Accessibility explanation;
+  - no-network promise explained correctly.
+- Preferences window:
+  - capture mode;
+  - paste mode;
+  - shortcut preset;
+  - session limit;
+  - app exclusions;
+  - launch at login;
+  - storage management;
+  - privacy/permissions status.
+- Launch at login via `SMAppService.mainApp`.
+- Developer ID signing, hardened runtime, notarization, and DMG packaging.
+- Zero third-party runtime dependencies.
+
+### Postpone to V1.1 or V2+
+
+- Multi-paste mode.
+- Arbitrary shortcut recorder.
+- Favorites, pins, collections, tags, labels.
+- Saved history appearing directly inside the Quick Switcher.
+- Rich visual previews and thumbnails for images/PDFs.
+- Full RTF/HTML visual rendering in the Quick Switcher.
+- Raw unknown pasteboard UTI capture.
+- Restore previous clipboard after paste.
+- Clear-on-sleep/lock user setting.
+- Crash session restoration.
+- Automatic updates.
+- Mac App Store sandboxed build.
+- Metal rendering.
+
+### Why This Scope Is Right
+
+The original architecture mixed a focused v1 with several risky v2 behaviors. The revised v1 keeps the product valuable while removing the highest-risk implementation areas:
+
+- nonactivating keyboard-focused panels;
+- multi-paste focus juggling;
+- unknown raw UTI capture;
+- false "memory-only" session claims while writing blobs to Application Support;
+- false "no network entitlement" claims in a non-sandboxed build;
+- assuming pasteboard reads require no user-visible permission state.
+
+A focused v1 should prove four things:
+
+1. Clipboard changes can be captured reliably without violating user trust.
+2. The Quick Switcher can be fast and native.
+3. Copy-only always works.
+4. Direct paste works often enough to be useful, while failure remains graceful.
+
+---
+
+## 3. App Surfaces
+
+### Menu Bar App
+
+Use a custom `NSStatusItem`, not SwiftUI `.menuBarExtra`.
+
+Reasoning:
+
+- Better AppKit control over dynamic menu items.
+- Easier coordination with `NSPanel`, `NSWindowController`, and activation policy.
+- Fewer lifecycle surprises for a background agent app.
+- More explicit ownership for a solo developer.
+
+The status item displays a template clipboard icon. Clicking opens an `NSMenu`.
+
+Menu:
+
+```text
+Open Clipboard History        ⌘⇧V
+──────────────────────────────────
+● Capturing / ⏸ Paused
+Session: 47 items
+Paste Mode: Direct / Copy Only
+──────────────────────────────────
+Clear Current Session…
+Open [AppName]…
+Preferences…
+──────────────────────────────────
+Quit [AppName]
+```
+
+### Background Agent
+
+The app runs as a menu bar/background agent with `LSUIElement = YES`.
+
+V1 should not attempt complex Dock icon switching. A management window can still be shown from an agent app. Keeping the Dock icon hidden in v1 avoids activation-policy edge cases. A future release can add an optional Dock icon after window activation behavior is validated.
+
+The app itself owns the monitor, stores, and UI controllers. There is no separate daemon, helper, login item helper, XPC service, or privileged component in v1.
+
+### Quick Switcher
+
+The Quick Switcher is an `NSPanel` hosting SwiftUI via `NSHostingView`.
+
+V1 panel policy:
+
+- Prefer a key/activating panel that can reliably accept keyboard input.
+- Record the previous app before the panel opens.
+- Hide the panel before attempting direct paste.
+- Do not require `.nonactivatingPanel` for v1.
+- Do not keep the panel open while pasting into another app in v1.
+
+This intentionally trades a small focus transition for reliability. The earlier "nonactivating but keyboard-focused" design is a focus-management trap and should not be used in v1.
+
+Panel behavior:
+
+- Appears near cursor.
+- Clamped to current screen visible frame.
+- Uses system material.
+- Supports fullscreen Spaces with `.canJoinAllSpaces` and `.fullScreenAuxiliary`.
+- Closes on selection, Escape, app deactivation, or explicit toggle.
+- Does not rely solely on `NSEvent.addLocalMonitorForEvents` for outside clicks, because local monitors only see events delivered to this app.
+
+### Management Window
+
+A standard AppKit `NSWindowController` hosts SwiftUI content for saved history, session management, and settings entry points.
+
+Use `NSApplication.shared.activate(ignoringOtherApps: true)` before presenting the management window from the menu bar. Keep the Dock icon hidden for v1.
+
+### Preferences Window
+
+A SwiftUI preferences view hosted in an AppKit window is acceptable. It contains:
+
+- Privacy and permissions status.
+- Capture mode.
+- Paste mode.
+- Shortcut preset.
+- Session limit.
+- App exclusions.
+- Launch at login.
+- Storage usage and clear-data actions.
+
+### Onboarding Window
+
+A modest centered window shown only on first launch until acknowledged. It is not fullscreen and not a sheet attached to another window.
+
+Onboarding must not pretend the app can silently read everything forever. It explains pasteboard access behavior, macOS prompts, disk storage, and paste-back permission separately.
+
+---
+
+## 4. User Experience
+
+### First Launch Flow
+
+1. App launches.
+2. Onboarding appears.
+3. Screen 1: Product explanation.
+4. Screen 2: Privacy and storage explanation.
+5. Screen 3: Permission and behavior choices:
+   - Capture mode: Text + URLs by default, or All supported content.
+   - Paste mode: Direct paste when Accessibility is granted, or Copy only.
+   - Accessibility prompt button for direct paste.
+   - Launch at login toggle.
+6. Done: app settles into menu bar.
+7. A short menu-bar popover or in-app toast says: "Press `⌘⇧V` to open clipboard history."
+
+### Privacy Reminder
+
+Use this wording as the baseline:
+
+> **Your clipboard history stays on your Mac.**
+>
+> This app reads clipboard contents so it can show your recent history. That may include passwords, personal notes, screenshots, files, and other sensitive data.
+>
+> Current-session text and metadata are kept in memory. If you enable capture of images, PDFs, or other large supported items, those temporary blobs may be written to an app cache and deleted when the session is cleared or on the next launch cleanup. Saved items are stored on disk in plaintext until you delete them.
+>
+> Nothing is sent to a server. There is no analytics, telemetry, cloud sync, or advertising code. You can pause capture, exclude apps, clear the current session, or delete saved history at any time.
+
+Important wording rules:
+
+- Do not say "session is memory-only" unless binary capture is disabled.
+- Say "temporary blobs may be written to an app cache" when binary capture is enabled.
+- Say saved history is plaintext.
+- Say no networking is a code/product promise, not an entitlement guarantee for non-sandboxed builds.
+- Explain macOS may ask whether the app is allowed to access clipboard contents.
+
+### Permissions Screen
+
+Show a persistent permissions/status section in Preferences:
+
+```text
+Clipboard access: Allowed / Ask / Denied / Unknown
+Auto-paste Accessibility: Enabled / Disabled
+Input Monitoring: Not used
+Launch at login: Enabled / Disabled
+Notifications: Not used in v1
+Network: No networking code; non-sandboxed build is audited
+Storage: Session memory + optional cache blobs; saved plaintext
+```
+
+### Quick Switcher Behavior
+
+Layout:
+
+1. Search field.
+2. Recent session list.
+3. Footer with item count, paste mode, and permission state.
+
+Keyboard:
+
+- Type to search.
+- `↑` / `↓` moves selection.
+- `Return` copies/pastes selected item.
+- `⌘S` saves selected item.
+- `⌫` deletes selected item from session.
+- `Escape` closes.
+- `⌘,` opens Preferences only when the app/window is active.
+
+No multi-paste in v1.
+
+### Quick Switcher Empty States
+
+- No session items: "Nothing copied yet. Start copying and your history will appear here."
+- Search no results: "No results for '[query]'."
+- Pasteboard access denied: "Clipboard access is denied. Open System Settings to allow clipboard history."
+- Capture paused: "Capture is paused."
+
+### Paste Action UX
+
+If paste mode is copy-only:
+
+- Put the item on the pasteboard.
+- Hide panel.
+- Show in-app toast: "Copied — press `⌘V` to paste."
+
+If paste mode is direct:
+
+- Put the item on the pasteboard.
+- Hide panel.
+- If Accessibility is not trusted, fall back to copy-only.
+- If the previous app cannot be activated or paste cannot be confirmed, leave item on pasteboard and show: "Copied — press `⌘V` if it did not paste."
+
+Do not show blocking alerts during paste.
+
+### Saved History Behavior
+
+Saved items persist across restarts and are shown in the management window.
+
+The Quick Switcher is session-first and does not show all saved items in v1. This keeps the fast interface small and predictable.
+
+### Current Session Behavior
+
+The current session is ephemeral:
+
+- Text, URLs, metadata, and small representations live in memory.
+- Optional large binary capture uses cache blobs, not Application Support.
+- Session rows are cleared on quit, explicit clear, or next-launch crash cleanup.
+- Saved history is not deleted when the session is cleared.
+
+### Overflow State
+
+Default session limit: 100 items.
+
+V1 limit bounds:
+
+- minimum: 10;
+- default: 100;
+- recommended maximum: 500;
+- hard maximum: 1,000.
+
+When the session exceeds the limit:
+
+- Evict the oldest session row.
+- If the row is saved, evict only the session row; do not delete the saved record.
+- If the row has unsaved cache blobs, delete those blobs.
+- Show one non-blocking banner per session when the limit is first exceeded.
+
+Correct rule:
+
+> Saving protects saved history from deletion. It does not pin the session row forever.
+
+This fixes the original contradiction where saved items were "never evicted" but the session also had a fixed limit.
+
+### Fullscreen and Multi-Display
+
+- Use `NSScreen.screens` and `NSEvent.mouseLocation`.
+- Pick the screen containing the cursor.
+- Clamp to `visibleFrame` with 8pt margin.
+- Use fixed v1 panel dimensions, e.g. 420pt × 480pt.
+- Use `.canJoinAllSpaces` and `.fullScreenAuxiliary`.
+- Test fullscreen Safari, Xcode, Keynote, Terminal, and a second display.
+
+### Accessibility of UI
+
+- All controls have labels and hints.
+- Quick Switcher list supports VoiceOver selection announcements.
+- Keyboard-only navigation works.
+- Reduced motion disables panel animations.
+- Color is never the only status indicator.
+- No system notification permission is requested in v1.
+
+---
+
+## 5. Shortcut Strategy
+
+### Shift + V Is Not Viable
+
+Plain `⇧V` types uppercase "V". It cannot be used as a global clipboard shortcut without interfering with normal typing. Do not implement or offer it.
+
+### Default Shortcut
+
+Recommended default: `⌘⇧V`.
+
+This is a product tradeoff, not a universal truth. It may conflict with "Paste and Match Style" in writing apps. Onboarding must say this plainly and offer alternatives.
+
+Recommended presets:
+
+| Shortcut | Notes |
+|---|---|
+| `⌘⇧V` | Familiar paste-related default; conflicts with Paste and Match Style. |
+| `⌘⌥V` | Good alternative; Finder has context-specific meaning after cut/move operations. |
+| `⌃⌥V` | Lower conflict risk; less ergonomic. |
+| `⌘⇧Space` | Possible alternative; check user system shortcuts. |
+
+Do not ship an arbitrary shortcut recorder in v1 unless it is fully tested across keyboard layouts. A small set of presets is safer.
+
+### Native Implementation
+
+Use Carbon `RegisterEventHotKey`, isolated behind `ShortcutManager`.
+
+Reasoning:
+
+- Does not require Accessibility.
+- Does not require Input Monitoring.
+- Avoids a global event tap.
+- Works well for registered modifier/key combinations.
+- Is a pragmatic legacy API choice and should be wrapped so it can be replaced later.
+
+Do not claim Carbon is modern. It is a stable legacy API commonly used for this need.
+
+### Input Monitoring
+
+Input Monitoring is not required for v1.
+
+Do not use `CGEventTap` for the shortcut. A keyboard event tap would add permission friction and privacy concerns.
+
+### Shortcut Validation
+
+V1 preset validation:
+
+- Do not allow `⌘V`.
+- Do not allow plain letter shortcuts.
+- Do not allow single-modifier plain character shortcuts such as `⇧V`.
+- Show conflict warnings for known macOS and common app shortcuts.
+- If Carbon registration fails, keep the previous shortcut and show an in-app error.
+
+### Permissions Table
+
+| Feature | Permission / User State |
+|---|---|
+| Global shortcut via Carbon hot key | No Accessibility or Input Monitoring permission |
+| Reading `NSPasteboard` contents | May be governed by macOS pasteboard access behavior on macOS 15.4+ |
+| Writing `NSPasteboard` | No separate TCC permission expected |
+| Direct paste via synthetic `⌘V` | Accessibility trust required |
+| Launch at login | User-controlled Login Items state via `SMAppService.mainApp` |
+| App icons/source app metadata | No special permission expected |
+| Network access prevention | Not entitlement-enforced unless sandboxed |
+
+---
+
+## 6. Clipboard System
+
+### Monitoring Reality
+
+macOS does not provide a general push API for clipboard-history apps. Polling `NSPasteboard.general.changeCount` remains the right foundation.
+
+`changeCount` polling should not read clipboard contents. Content reads happen only after a changed count, debounce, policy checks, and permission checks.
+
+### Polling Algorithm
+
+`ClipboardMonitor` owns:
+
+- `lastChangeCount`;
+- `isPaused`;
+- `selfWriteUntil`;
+- source snapshot;
+- debounce task;
+- access state.
+
+Every 0.5 seconds:
+
+1. Read `NSPasteboard.general.changeCount` on the main actor.
+2. If unchanged, return.
+3. Snapshot `NSWorkspace.shared.frontmostApplication` immediately.
+4. If self-write suppression is active, update `lastChangeCount` and return.
+5. If capture is paused, update `lastChangeCount` and return.
+6. Start/restart debounce.
+7. After debounce silence, inspect pasteboard access and item types.
+8. Apply exclusion and transient/concealed rules.
+9. Read supported content only.
+10. Normalize and store.
+
+### Debouncing
+
+Default debounce: 120ms.
+
+Some apps write several pasteboard representations in quick sequence. Debounce should restart while `changeCount` continues changing.
+
+After debounce, read once.
+
+### Pasteboard Access Behavior
+
+On macOS 15.4+, `NSPasteboard.accessBehavior` can indicate whether pasteboard content access is allowed, denied, or will ask.
+
+Architecture requirements:
+
+- Add `PasteboardAccessController`.
+- Surface access state in Preferences.
+- Do not spin or repeatedly trigger alerts when access is denied.
+- If access is denied, update menu/Quick Switcher state and stop content reads until the state changes or the user acts.
+- If access is ask/unknown, perform the smallest reasonable read only when capture is actually needed.
+- Treat access prompts as a user-trust moment, not an implementation detail.
+
+Fallback for macOS 15.0-15.3:
+
+- Use availability checks.
+- Behave conservatively.
+- Expect content read failures and nil data.
+- Present the same UI states where possible.
+
+### Type Inspection Before Full Reads
+
+Before calling `data(forType:)` or forcing large data materialization:
+
+1. Inspect pasteboard item types.
+2. Check marker types.
+3. Decide whether the item is supported.
+4. Check size limits where size is available or can be inferred.
+5. Read only the representations needed for v1.
+
+Do not eagerly read all types.
+
+### Special Pasteboard Marker Types
+
+Respect common clipboard-manager marker conventions:
+
+| Marker | Behavior |
+|---|---|
+| `org.nspasteboard.TransientType` | Skip capture. |
+| `org.nspasteboard.ConcealedType` | Skip by default or store masked metadata only. |
+| `org.nspasteboard.AutoGeneratedType` | Skip by default unless user enables advanced capture. |
+| `org.nspasteboard.source` | Prefer as source metadata when present. |
+| `com.apple.is-remote-clipboard` | Mark as Universal Clipboard when present. |
+
+These markers are not a full Apple API contract, but respecting them is good clipboard-manager citizenship and better privacy.
+
+### Supported Content Types for V1
+
+Use `NSPasteboard.PasteboardType` constants and UTType identifiers where possible. Do not hardcode obsolete or private identifiers as the primary path.
+
+Capture support:
+
+| Kind | V1 behavior |
+|---|---|
+| Plain text | Capture string in memory. |
+| URL | Capture URL string and display as link. |
+| File URL | Capture file reference only; do not read file contents. |
+| RTF | Capture RTF data if under size limit; extract plain text. |
+| HTML | Capture HTML data if under size limit; extract plain text via `NSAttributedString` import where practical. |
+| Image | Optional based on capture mode; write to cache blob under size limits. |
+| PDF | Optional based on capture mode; write to cache blob under size limits. |
+| Color | Capture color representation if safely decodable. |
+| Unknown/private types | Metadata only in v1; no raw data capture by default. |
+
+Important: multiple representations of one pasteboard item are not multiple clipboard items. They are alternate representations of the same item.
+
+### Pasteboard Item Model
+
+Correct model:
+
+```text
+ClipboardEntry
+  items: [ClipboardItem]
+
+ClipboardItem
+  preferredKind
+  representations: [PasteboardRepresentation]
+```
+
+A single copied rich text selection may have plain text, RTF, and HTML representations. That is one `ClipboardItem`.
+
+A Finder copy of multiple files may be one `ClipboardEntry` with multiple `ClipboardItem` values.
+
+### Unknown Types
+
+V1 does not store raw unknown data.
+
+Unknown/private types:
+
+- Store type identifiers.
+- Store source app if known.
+- Store preview: "Unsupported pasteboard type".
+- Do not paste-back unknown raw data.
+- Do not persist unknown data to saved history.
+
+Advanced raw capture can be a v2 opt-in with clear warnings.
+
+### Lazy Pasteboard Providers
+
+Some pasteboard owners provide data lazily. Reading data can block, time out, return nil, or force another app to materialize large content.
+
+Rules:
+
+- Avoid unnecessary reads.
+- Use size caps.
+- Set a read budget.
+- Treat nil data as normal.
+- Catch pasteboard communication exceptions if bridging Objective-C APIs can raise.
+- Never block the main UI for large reads.
+
+### Source App Metadata
+
+`NSPasteboard` does not reliably expose the writer app.
+
+Source resolution priority:
+
+1. `org.nspasteboard.source` marker if present and parseable.
+2. Snapshot of `NSWorkspace.shared.frontmostApplication` taken immediately when `changeCount` changed.
+3. Unknown source.
+
+Do not infer Universal Clipboard from Finder being frontmost. Use `com.apple.is-remote-clipboard` if present. Otherwise show "Unknown source."
+
+### App Exclusion
+
+Exclusion must happen before reading full content when possible.
+
+Flow:
+
+1. `changeCount` changed.
+2. Snapshot frontmost app immediately.
+3. Debounce.
+4. Inspect marker/source types only.
+5. Resolve source by marker or snapshot.
+6. If source bundle ID is excluded, update `lastChangeCount` and skip content read.
+7. Otherwise read supported content.
+
+This prevents an excluded app's content from being read after the user switches apps during debounce.
+
+### Self-Write Detection
+
+When the app writes a selected entry back to the pasteboard:
+
+- Mark `selfWriteUntil = now + 500ms`.
+- Include an internal self-write nonce if a private marker is acceptable.
+- Update `lastChangeCount` after the write.
+- Skip captures while self-write suppression is active.
+
+A simple Boolean with a 200ms timeout is too fragile. Use a timestamp window and record the write count.
+
+### Sleep / Wake Behavior
+
+- On sleep: pause monitor and record current `changeCount`.
+- On wake: set `lastChangeCount` to current `changeCount` without capture.
+- Resume polling.
+- Do not capture pasteboard changes that occurred while asleep.
+
+### Capture Modes
+
+V1 settings:
+
+```text
+Text + URLs       default
+All supported     includes images/PDFs under caps
+Paused            no capture
+```
+
+Recommended default: **Text + URLs**.
+
+This avoids silently caching screenshots, PDFs, and other large sensitive content before the user understands the implications.
+
+### Large Item Handling
+
+If "All supported" capture is enabled:
+
+- Per-item binary capture cap: default 25 MB.
+- Total session cache cap: default 250 MB.
+- Store temporary session blobs under Caches, not Application Support.
+- Exclude cache blobs from backups.
+- Delete blobs when session item is deleted, session is cleared, app quits normally, or next launch cleanup runs after crash.
+- Store only a file reference in memory once written.
+
+Do not claim these items are memory-only.
+
+---
+
+## 7. History Model
+
+### Current Session History
+
+`SessionHistoryStore` is an actor managing an ordered newest-first list of `ClipboardEntry` values.
+
+Memory vs disk rule:
+
+- Text and metadata: memory only.
+- Optional binary session blobs: cache directory.
+- Saved items: SwiftData + Application Support blobs.
+
+The user-facing wording is "current session is temporary," not "current session is memory-only" unless binary capture is disabled.
+
+### Defaults and Limits
+
+- Default limit: 100.
+- Minimum: 10.
+- Recommended maximum shown in UI: 500.
+- Hard maximum: 1,000.
+- Overflow policy default: warn once, then replace oldest session row.
+
+### Saved History
+
+Saved history is explicit and durable.
+
+- User must save an item.
+- Saved records survive restart.
+- Saved content is stored in plaintext.
+- Saved blobs live in Application Support.
+- Saved history is managed in the management window.
+- No auto-save, no auto-expiry in v1.
+
+### Lifecycle
+
+```text
+Pasteboard changes
+       │
+       ▼
+Entry captured into current session
+       │
+       ├─ User copies/pastes from switcher
+       │       └─ entry remains in session
+       │
+       ├─ User saves
+       │       ├─ saved record created in SwiftData
+       │       ├─ saved blobs copied into Application Support
+       │       └─ session row gets savedEntryID
+       │
+       ├─ User deletes from session
+       │       ├─ session row removed
+       │       └─ unsaved cache blobs deleted
+       │
+       ├─ Session overflow
+       │       ├─ oldest session row evicted
+       │       ├─ saved record remains if saved
+       │       └─ unsaved cache blobs deleted
+       │
+       └─ Clear session / quit
+               ├─ all session rows removed
+               ├─ unsaved cache blobs deleted
+               └─ saved records untouched
+```
+
+### Save Flow
+
+1. User selects a session entry and presses `⌘S` or clicks Save.
+2. `SavedHistoryStore` creates a `SavedHistoryEntry`.
+3. Any session cache blobs are copied into saved `Blobs/`.
+4. SwiftData record is inserted.
+5. Session entry is updated with `savedEntryID`.
+6. UI shows saved indicator.
+
+### Delete Flow
+
+Delete from session:
+
+- Remove row.
+- Delete only unsaved session cache blobs.
+- Do not delete saved history.
+
+Delete from saved:
+
+- Delete SwiftData record.
+- Delete saved blobs.
+- If still present in session, clear `savedEntryID`.
+
+Clear current session:
+
+- Confirm.
+- Remove all session rows.
+- Delete all session cache blobs.
+- Reset overflow warning state.
+
+Clear all data:
+
+- Clear session.
+- Delete saved SwiftData records.
+- Delete saved blobs.
+- Delete caches.
+- Optionally reset onboarding/privacy acknowledgement.
+- Do not promise secure deletion.
+
+---
+
+## 8. Data Model
+
+### Overview
+
+The original `ClipboardPayload` model conflated:
+
+- a pasteboard write event;
+- multiple pasteboard items;
+- multiple representations of the same item.
+
+The revised model separates these.
+
+### ClipboardEntry
+
+Memory model for one pasteboard change.
+
+```swift
+struct ClipboardEntry: Identifiable, Sendable {
+    let id: UUID
+    let capturedAt: Date
+    let source: ClipboardSource
+    let items: [ClipboardItem]
+    let contentHash: String
+    let preview: ClipboardPreview
+    let changeCount: Int
+
+    var savedEntryID: UUID?
+}
+```
+
+### ClipboardItem
+
+One logical pasteboard item.
+
+```swift
+struct ClipboardItem: Identifiable, Sendable {
+    let id: UUID
+    let preferredKind: ClipboardKind
+    let representations: [PasteboardRepresentation]
+    let searchableText: String?
+}
+```
+
+Examples:
+
+- Copied plain text with RTF and HTML variants: one `ClipboardItem`, several representations.
+- Copied three Finder files: one `ClipboardEntry`, three `ClipboardItem` values.
+- Copied image with TIFF and PNG variants: one `ClipboardItem`, several representations.
+
+### ClipboardKind
+
+```swift
+enum ClipboardKind: String, Codable, Sendable {
+    case plainText
+    case richText
+    case html
+    case url
+    case fileReference
+    case image
+    case pdf
+    case color
+    case mixed
+    case unsupported
+}
+```
+
+### PasteboardRepresentation
+
+```swift
+struct PasteboardRepresentation: Identifiable, Codable, Sendable {
+    let id: UUID
+    let typeIdentifier: String
+    let storage: RepresentationStorage
+    let byteCount: Int?
+}
+```
+
+### RepresentationStorage
+
+```swift
+enum RepresentationStorage: Codable, Sendable {
+    case string(String)
+    case data(Data)
+    case blob(filename: String, scope: BlobScope)
+    case urlString(String)
+    case fileURLString(String)
+    case omitted(reason: OmissionReason)
+}
+```
+
+### BlobScope
+
+```swift
+enum BlobScope: String, Codable, Sendable {
+    case sessionCache
+    case saved
+}
+```
+
+### OmissionReason
+
+```swift
+enum OmissionReason: String, Codable, Sendable {
+    case unsupportedType
+    case exceedsSizeLimit
+    case pasteboardAccessDenied
+    case transient
+    case concealed
+    case sourceAppExcluded
+    case readFailed
+}
+```
+
+### ClipboardSource
+
+```swift
+struct ClipboardSource: Codable, Sendable {
+    let bundleIdentifier: String?
+    let displayName: String?
+    let markerSource: String?
+    let isUniversalClipboard: Bool
+    let confidence: SourceConfidence
+}
+```
+
+```swift
+enum SourceConfidence: String, Codable, Sendable {
+    case marker
+    case frontmostAppSnapshot
+    case unknown
+}
+```
+
+### ClipboardPreview
+
+```swift
+struct ClipboardPreview: Codable, Sendable {
+    let title: String
+    let subtitle: String?
+    let iconName: String
+    let searchableText: String?
+}
+```
+
+### SavedHistoryEntry
+
+Persisted via SwiftData.
+
+Keep v1 schema simple. Do not define collections, favorites, pins, or labels until UI exists.
+
+```swift
+@Model
+final class SavedHistoryEntry {
+    @Attribute(.unique) var id: UUID
+
+    var capturedAt: Date
+    var savedAt: Date
+
+    var preferredKindRaw: String
+    var previewTitle: String
+    var previewSubtitle: String?
+    var searchableText: String?
+
+    var sourceDisplayName: String?
+    var sourceBundleIdentifier: String?
+    var contentHash: String
+
+    // Codable snapshot of ClipboardItem/representation metadata.
+    // Blob files are referenced by filename, not absolute path.
+    var entryData: Data
+
+    init(...) { ... }
+}
+```
+
+Indexes should be added for:
+
+- `capturedAt`;
+- `savedAt`;
+- `contentHash`;
+- `sourceBundleIdentifier`;
+- `preferredKindRaw`.
+
+If SwiftData predicate performance is not good enough, add a normalized search field or a small SQLite FTS layer in v2. Do not add a third-party database in v1.
+
+### UserSettings
+
+Stored in UserDefaults.
+
+```swift
+struct UserSettings: Codable {
+    var sessionHistoryLimit: Int
+    var captureMode: CaptureMode
+    var pasteMode: PasteMode
+    var globalShortcut: ShortcutDefinition
+    var isPaused: Bool
+    var launchAtLogin: Bool
+    var excludedBundleIdentifiers: [String]
+    var maxBinaryItemMB: Int
+    var maxSessionBlobStorageMB: Int
+    var overflowPolicy: OverflowPolicy
+    var hasCompletedOnboarding: Bool
+    var hasAcknowledgedPrivacyNotice: Bool
+}
+```
+
+Defaults:
+
+```swift
+sessionHistoryLimit = 100
+captureMode = .textAndURLs
+pasteMode = .pasteDirectlyWhenPermitted
+globalShortcut = ⌘⇧V
+isPaused = false
+launchAtLogin = false
+excludedBundleIdentifiers = []
+maxBinaryItemMB = 25
+maxSessionBlobStorageMB = 250
+overflowPolicy = .warnOnceThenReplaceOldest
+```
+
+### CaptureMode
+
+```swift
+enum CaptureMode: String, Codable {
+    case textAndURLs
+    case allSupported
+    case paused
+}
+```
+
+### PasteMode
+
+```swift
+enum PasteMode: String, Codable {
+    case pasteDirectlyWhenPermitted
+    case copyOnly
+}
+```
+
+### OverflowPolicy
+
+```swift
+enum OverflowPolicy: String, Codable {
+    case warnOnceThenReplaceOldest
+    case replaceOldest
+    case stopCapturing
+}
+```
+
+### ShortcutDefinition
+
+```swift
+struct ShortcutDefinition: Codable {
+    var keyCode: UInt32
+    var carbonModifiers: UInt32
+    var displayString: String
+}
+```
+
+Default:
+
+```text
+keyCode = 9 // V on ANSI keyboard
+modifiers = command + shift
+display = "⌘⇧V"
+```
+
+Display string should be recomputed from key code/modifiers where possible. Do not assume ANSI layout for all display cases without testing.
+
+---
+
+## 9. Storage Architecture
+
+### Directory Layout
+
+Use bundle identifier paths, not display-name paths.
+
+```text
+~/Library/Application Support/<bundle-id>/
+  SavedHistory.store/
+  Blobs/
+
+~/Library/Caches/<bundle-id>/
+  SessionBlobs/
+  PreviewCache/        // optional future use
+
+~/Library/Preferences/<bundle-id>.plist
+```
+
+### Settings Storage
+
+Technology: `UserDefaults`.
+
+Content:
+
+- `UserSettings`;
+- onboarding acknowledgement;
+- privacy acknowledgement;
+- shortcut preset;
+- launch at login UI state mirror.
+
+### Session Storage
+
+Session rows live in memory.
+
+Session binary blobs, when enabled, live in:
+
+```text
+~/Library/Caches/<bundle-id>/SessionBlobs/
+```
+
+Requirements:
+
+- Exclude from backup via resource value.
+- Delete on normal quit.
+- Delete on session clear.
+- Delete per item when removed.
+- Cleanup entire directory on next launch.
+- Enforce size cap.
+
+### Saved History Storage
+
+Technology: SwiftData.
+
+Location:
+
+```text
+~/Library/Application Support/<bundle-id>/SavedHistory.store/
+```
+
+Saved blob location:
+
+```text
+~/Library/Application Support/<bundle-id>/Blobs/
+```
+
+Saved history is intentionally backed up by Time Machine unless the user excludes it. This must be documented.
+
+### BlobStore
+
+All blob operations go through one `BlobStore`.
+
+Responsibilities:
+
+- create directories;
+- name files safely;
+- write atomically;
+- copy session cache blob to saved blob;
+- delete blobs;
+- cleanup cache;
+- calculate storage size;
+- enforce storage caps;
+- set backup exclusion for caches;
+- avoid leaking absolute paths into SwiftData.
+
+No other component directly constructs blob file paths.
+
+### Thumbnail Storage
+
+No thumbnail storage in v1.
+
+Do not create a `Thumbnails/` directory until thumbnails are implemented. Empty future directories are noise and migration liability.
+
+### Search
+
+V1:
+
+- session search = in-memory filter over current entries;
+- saved search = SwiftData predicate over `searchableText` and metadata.
+
+No separate search index in v1.
+
+### Storage Limits
+
+Defaults:
+
+```text
+Session rows: 100
+Maximum displayed setting: 500
+Hard session maximum: 1,000
+Per binary item: 25 MB
+Total session binary cache: 250 MB
+Saved storage: no automatic deletion; show warnings and management UI
+```
+
+### Encryption
+
+No app-level encryption in v1.
+
+Privacy text must say:
+
+- saved history is plaintext;
+- session cache blobs are plaintext while present;
+- protection depends on macOS account permissions and FileVault;
+- app-level encryption may be v2.
+
+### Secure Deletion
+
+V1 does not guarantee secure deletion.
+
+Use `FileManager.removeItem(at:)` and clearly document that deleted data may remain recoverable through filesystem snapshots, backups, SSD wear leveling, or forensic tools.
+
+### Backup Behavior
+
+- Saved history and saved blobs under Application Support are backed up.
+- Session cache blobs under Caches are excluded from backup.
+- Preferences are backed up as normal.
+
+### Clear Data
+
+"Clear All Data" does:
+
+1. Stop monitor temporarily.
+2. Clear session rows.
+3. Delete session cache blobs.
+4. Delete saved SwiftData records.
+5. Delete saved blob files.
+6. Reset storage counters.
+7. Optionally reset onboarding/privacy acknowledgement.
+8. Restart monitor if it was active.
+
+It does not promise secure wipe.
+
+---
+
+## 10. Technical Architecture
+
+### App Lifecycle
+
+Use AppKit lifecycle with SwiftUI hosted where useful.
+
+Recommended structure:
+
+```swift
+@main
+struct ClipboardApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        Settings {
+            EmptyView()
+        }
+    }
+}
+```
+
+`AppDelegate` creates `AppCoordinator`.
+
+Do not use SwiftUI `.menuBarExtra` in v1.
+
+### Module Overview
+
+```text
+AppDelegate
+  └─ AppCoordinator (@MainActor)
+       ├─ MenuBarController
+       ├─ PermissionsController
+       │    ├─ PasteboardAccessController
+       │    └─ AccessibilityPermissionController
+       ├─ ClipboardMonitor (actor)
+       │    ├─ PasteboardReader (@MainActor calls)
+       │    ├─ ClipboardNormalizer
+       │    └─ DeduplicationEngine
+       ├─ SessionHistoryStore (actor)
+       ├─ SavedHistoryStore (@MainActor)
+       ├─ BlobStore (actor or serial queue)
+       ├─ PasteboardWriter (@MainActor)
+       ├─ PasteController (@MainActor)
+       ├─ ShortcutManager (@MainActor)
+       ├─ FloatingPanelController (@MainActor)
+       ├─ ManagementWindowController (@MainActor)
+       ├─ PreferencesWindowController (@MainActor)
+       ├─ SettingsManager (@MainActor)
+       ├─ LoginItemManager
+       └─ PrivacyOnboardingController
+```
+
+### AppCoordinator
+
+Main actor.
+
+Responsibilities:
+
+- wire services;
+- start/stop monitor;
+- handle shortcut fired;
+- capture previous app;
+- show/hide Quick Switcher;
+- route save/delete/clear actions;
+- coordinate paste;
+- publish app-wide status to menu and UI.
+
+### ClipboardMonitor
+
+Actor.
+
+Responsibilities:
+
+- poll `changeCount`;
+- debounce;
+- self-write suppression;
+- pause/resume;
+- source snapshot;
+- call pasteboard access controller;
+- call reader/normalizer;
+- send entries to session store.
+
+`NSPasteboard` access happens on MainActor.
+
+### PasteboardAccessController
+
+Main actor.
+
+Responsibilities:
+
+- query `NSPasteboard.general.accessBehavior` where available;
+- maintain access state;
+- throttle content-read attempts when denied;
+- publish state for Preferences and Quick Switcher;
+- avoid repeated prompts.
+
+States:
+
+```swift
+enum PasteboardAccessState {
+    case unknown
+    case allowed
+    case ask
+    case denied
+    case unavailablePre154
+}
+```
+
+### PasteboardReader
+
+Main actor.
+
+Responsibilities:
+
+- inspect pasteboard items;
+- check marker types;
+- read supported representations only;
+- avoid eager unknown/raw reads;
+- return `RawClipboardRead`.
+
+### ClipboardNormalizer
+
+Any actor/background.
+
+Responsibilities:
+
+- build `ClipboardEntry`;
+- choose preferred representation;
+- extract searchable text;
+- compute content hash;
+- hand binary data to `BlobStore`;
+- build preview.
+
+### BlobStore
+
+Actor or serial queue.
+
+Responsibilities:
+
+- all file writes and deletes;
+- cache cleanup;
+- backup exclusion;
+- storage sizing;
+- cap enforcement.
+
+### SessionHistoryStore
+
+Actor.
+
+Responsibilities:
+
+- maintain newest-first array;
+- enforce row limit;
+- evict oldest session row regardless of saved status;
+- delete unsaved blobs via `BlobStore`;
+- publish snapshots via `AsyncStream`.
+
+### SavedHistoryStore
+
+Main actor for v1.
+
+Responsibilities:
+
+- SwiftData CRUD;
+- copy blobs from session cache to saved storage through `BlobStore`;
+- search saved history;
+- delete associated saved blobs.
+
+### FloatingPanelController
+
+Main actor.
+
+Responsibilities:
+
+- create `NSPanel`;
+- host `QuickSwitcherView`;
+- position near cursor;
+- clamp to screen bounds;
+- show/hide;
+- handle Escape/deactivation.
+
+V1 configuration:
+
+```swift
+panel.styleMask = [.borderless]
+panel.level = .floating
+panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+panel.hidesOnDeactivate = true
+panel.hasShadow = true
+panel.backgroundColor = .clear
+```
+
+Do not depend on `.nonactivatingPanel` in v1.
+
+### ShortcutManager
+
+Main actor.
+
+Responsibilities:
+
+- register Carbon hot key;
+- unregister previous hot key;
+- expose registration status;
+- handle preset changes;
+- callback into coordinator.
+
+### PasteController
+
+Main actor.
+
+Responsibilities:
+
+- write selected entry to pasteboard;
+- hide panel;
+- activate previous app;
+- wait/poll for activation;
+- post `⌘V` if Accessibility is trusted;
+- fall back to copy-only.
+
+### LoginItemManager
+
+Use `SMAppService.mainApp.register()` / `.unregister()`.
+
+Reflect actual service status in Preferences rather than assuming registration succeeded.
+
+### Notification Strategy
+
+Do not request notification permission in v1.
+
+Use:
+
+- in-app toasts;
+- menu text;
+- Preferences status rows;
+- Quick Switcher footer warnings.
+
+---
+
+## 11. Data Flow
+
+### Copy Event Flow
+
+```text
+Timer fires every 0.5s
+       │
+       ▼
+MainActor: read NSPasteboard.general.changeCount
+       │
+       ├─ unchanged → return
+       │
+       └─ changed
+            │
+            ├─ snapshot frontmost app immediately
+            ├─ if self-write active → update lastChangeCount, return
+            ├─ if paused → update lastChangeCount, return
+            └─ restart debounce
+                    │
+                    ▼
+            after debounce silence
+                    │
+                    ├─ check pasteboard access behavior
+                    ├─ if denied → publish denied state, update lastChangeCount, return
+                    ├─ inspect item types and markers
+                    ├─ if transient/concealed/excluded → update lastChangeCount, return
+                    ├─ read supported representations only
+                    ├─ normalize entry
+                    ├─ dedupe against most recent entry
+                    └─ add to SessionHistoryStore
+```
+
+### Excluded App Flow
+
+```text
+changeCount changed
+  snapshot frontmost app
+  debounce
+  inspect markers/source
+  resolve source bundle ID
+  if excluded:
+      do not read full content
+      update lastChangeCount
+      return
+```
+
+### Switcher Open Flow
+
+```text
+Carbon hot key fires
+  AppCoordinator.shortcutFired()
+    previousApp = NSWorkspace.shared.frontmostApplication
+    load latest session snapshot
+    FloatingPanelController.show()
+      position near cursor
+      make key/order front
+      focus search field
+```
+
+### Paste Selected Flow
+
+```text
+User presses Return
+  PasteController.paste(entry, previousApp)
+    PasteboardWriter.write(entry)
+    FloatingPanelController.hide()
+    if pasteMode == copyOnly:
+        show "Copied — press ⌘V"
+        return
+
+    if !AXIsProcessTrusted():
+        show "Copied — enable Accessibility for auto-paste"
+        return
+
+    if previousApp is nil or terminated:
+        show "Copied — press ⌘V"
+        return
+
+    previousApp.activate(from: .current, options: ...)
+    wait briefly until previousApp.isActive or timeout
+    if active:
+        post ⌘V key down/up
+        show no UI unless failure suspected
+    else:
+        show "Copied — press ⌘V"
+```
+
+### Save Flow
+
+```text
+User saves session entry
+  if entry has session cache blobs:
+      BlobStore.copyToSaved(...)
+  SavedHistoryStore.insert(...)
+  SessionHistoryStore.markSaved(...)
+  UI updates saved indicator
+```
+
+### Overflow Flow
+
+```text
+SessionHistoryStore.add(entry)
+  insert newest
+  while count > limit:
+      victim = oldest entry
+      remove victim from session
+      if victim not saved:
+          delete victim session cache blobs
+      if victim saved:
+          keep saved SwiftData record and saved blobs
+  if first overflow this session:
+      publish one banner
+```
+
+### Clear Session Flow
+
+```text
+User confirms clear session
+  stop capture briefly
+  SessionHistoryStore.clear()
+  BlobStore.deleteAllSessionCacheBlobs()
+  reset overflow warning
+  resume capture if not paused
+```
+
+---
+
+## 12. Paste-Back Strategy
+
+### Default Behavior
+
+Default setting:
+
+```swift
+pasteMode = .pasteDirectlyWhenPermitted
+```
+
+Meaning:
+
+- The app tries direct paste only if Accessibility is already trusted.
+- If Accessibility is not trusted, the app behaves as copy-only.
+- The user can choose copy-only permanently.
+
+This avoids surprising permission prompts during the main interaction.
+
+### Paste-Back Is Best Effort
+
+Direct paste cannot be guaranteed.
+
+Known limitations:
+
+- secure text fields may reject paste or synthetic events;
+- password fields may behave differently by app;
+- remote desktops and VMs may not receive events;
+- games and custom UI frameworks may ignore synthetic events;
+- Terminal/editor modes may interpret `⌘V` differently;
+- the previous app may quit, become inactive, or block activation;
+- there is no reliable universal paste-success confirmation.
+
+UX must always leave the selected item on the pasteboard so the user can press `⌘V`.
+
+### Correct Activation API
+
+Use `NSRunningApplication.activate(from:options:)` where available.
+
+Do not call non-existent helper shapes such as `previousApp.activate(from: NSApp)`.
+
+Activation is asynchronous in practice. After requesting activation, poll briefly:
+
+```text
+deadline = now + 300ms
+while now < deadline:
+    if previousApp.isActive { break }
+    sleep 20ms
+```
+
+Tune with real testing.
+
+### Accessibility Permission
+
+Direct paste via synthetic keyboard event requires Accessibility trust.
+
+Use:
+
+- `AXIsProcessTrusted()` to check current state.
+- `AXIsProcessTrustedWithOptions` with prompt only from an explicit user action, not silently at launch.
+- Open System Settings to Accessibility from Preferences/onboarding.
+
+Do not claim the user must relaunch after granting permission unless testing proves it for the target macOS build.
+
+### Posting `⌘V`
+
+Implementation concept:
+
+```swift
+let source = CGEventSource(stateID: .hidSystemState)
+let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true)
+let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false)
+
+keyDown?.flags = [.maskCommand]
+keyUp?.flags = [.maskCommand]
+
+keyDown?.post(tap: .cghidEventTap)
+keyUp?.post(tap: .cghidEventTap)
+```
+
+Use one implementation path in `PasteController`; do not scatter CGEvent code through UI.
+
+### Pasteboard Writing
+
+`PasteboardWriter` must recreate all useful representations for an item, not just the preview text.
+
+Examples:
+
+- text item: write `.string`, plus RTF/HTML if captured and appropriate;
+- URL item: write `.URL` and string;
+- file reference: write file URL type, not just path text;
+- image/PDF: write supported binary representation when present;
+- unsupported: copy preview text only or disallow paste, depending on representation.
+
+### File Paste Limitations
+
+Finder file copy/paste is not just "a file path string."
+
+V1 supports file references on the pasteboard, but does not promise to preserve:
+
+- Finder cut/move semantics;
+- file promises;
+- application-private metadata;
+- sandbox security-scoped access;
+- multi-file operations in every destination app.
+
+### Clipboard Restoration
+
+V1 does not restore the previous clipboard after paste.
+
+Rationale:
+
+- clipboard managers commonly set the clipboard to the selected item;
+- restoration introduces races with the target app reading pasteboard contents;
+- restoration can break delayed paste consumers.
+
+A future advanced setting can be tested later.
+
+### Multi-Paste
+
+Not in v1.
+
+Rationale:
+
+- requires nonactivating or focus-juggling panel behavior;
+- hard to paste into previous app while keeping keyboard focus in the switcher;
+- adds failures before the core loop is proven.
+
+---
+
+## 13. Metal Decision
+
+### V1 Decision
+
+Do not use Metal in v1.
+
+Also do not create a placeholder Metal module.
+
+Reasons:
+
+- Quick Switcher is a small text list.
+- SwiftUI/AppKit/Core Animation are sufficient.
+- No thumbnails in v1.
+- Metal adds complexity without user benefit.
+- A placeholder renderer creates architecture noise.
+
+### Future Rendering
+
+If a future release adds a large image/PDF grid:
+
+- start with ImageIO and Core Image;
+- add Metal only after profiling proves it is needed;
+- isolate rendering behind a protocol.
+
+---
+
+## 14. Privacy and Security
+
+### Threat Model
+
+Realistic threats:
+
+1. Sensitive clipboard content accidentally captured.
+2. User believes session is memory-only while blobs are on disk.
+3. Saved plaintext history exposed by local account compromise or backups.
+4. Other software running as the same user reads app storage.
+5. App accidentally includes network code or third-party telemetry.
+6. Pasteboard access is denied or prompts unexpectedly.
+7. Accessibility permission feels too broad.
+8. Deleted data remains recoverable through backups, snapshots, or storage behavior.
+
+### Privacy Commitments
+
+V1 commitments:
+
+- No analytics.
+- No telemetry.
+- No crash-report SDK.
+- No remote logging.
+- No cloud sync.
+- No networking code.
+- No third-party runtime dependencies.
+- User-controlled pause/exclusions/clear/delete.
+- Plain-language privacy explanation.
+
+### Network Claim
+
+Because v1 is outside the Mac App Store and likely non-sandboxed, absence of `com.apple.security.network.client` is not an OS-level guarantee that the process cannot open network connections.
+
+Correct wording:
+
+> The app contains no networking code and no network SDKs. Release builds are audited for network framework usage and tested with a network monitor. If a future sandboxed build is shipped, network entitlements can provide an additional OS-level restriction.
+
+Do not write:
+
+> No network entitlement means no network access.
+
+That is only meaningful for sandboxed apps.
+
+### App Sandbox
+
+V1 distribution is Developer ID outside the Mac App Store.
+
+Decision:
+
+- V1 may be non-sandboxed to reduce friction around paste-back, AppKit integration, and storage.
+- Sandbox compatibility should be tested as a separate track.
+- Do not claim Mac App Store migration is a packaging-only change.
+
+Mac App Store future work likely includes:
+
+- sandbox entitlement;
+- container path changes;
+- Accessibility justification;
+- paste-back review risk;
+- login item review;
+- storage migration;
+- update strategy changes.
+
+### Pasteboard Privacy
+
+The app reads clipboard contents by design. This must be acknowledged.
+
+Controls:
+
+- pause capture;
+- excluded apps;
+- text-only capture mode;
+- clear current session;
+- clear saved history;
+- clear all data;
+- pasteboard access status;
+- avoid transient/concealed marker capture.
+
+### Accessibility Privacy
+
+Accessibility permission gives broad automation capability. The app only uses it for synthetic paste.
+
+Onboarding copy:
+
+> Auto-paste needs Accessibility permission so the app can send `⌘V` to the app you were using. The shortcut and copy-only mode work without it.
+
+### Storage Privacy
+
+Saved history and saved blobs are plaintext.
+
+Session cache blobs, if enabled, are plaintext while present.
+
+Document:
+
+- where data is stored;
+- what is temporary;
+- what is saved;
+- what is backed up;
+- what is not securely wiped.
+
+### Notifications
+
+No notification permission in v1.
+
+Use in-app UI.
+
+### Third-Party Dependency Constraint
+
+V1 has no third-party runtime dependencies.
+
+Allowed:
+
+- Apple frameworks;
+- Swift standard library;
+- system command-line tools in build scripts (`xcodebuild`, `notarytool`, `stapler`, `hdiutil`).
+
+Avoid:
+
+- analytics SDKs;
+- crash reporting SDKs;
+- networking/updater frameworks;
+- third-party database/ORM;
+- third-party shortcut recorder control;
+- third-party menu bar wrapper.
+
+Build-time scripts may be used only if they do not ship inside the app bundle. Prefer `hdiutil` directly for DMG creation.
+
+---
+
+## 15. Performance Strategy
+
+### Polling
+
+Default interval: 0.5 seconds.
+
+This is acceptable because `changeCount` reads are cheap and content reads are only triggered on change.
+
+Monitor performance metrics:
+
+- CPU while idle;
+- CPU while copying rapidly;
+- memory after large copies;
+- cache size;
+- pasteboard read latency;
+- switcher open latency.
+
+### Read Budget
+
+Pasteboard content read should have a budget.
+
+Recommended targets:
+
+- common text read: under 20ms;
+- switcher open: under 100ms after shortcut;
+- large binary cache write: background, no UI block;
+- no single pasteboard read should freeze UI.
+
+### Binary Limits
+
+Defaults:
+
+- max binary item: 25 MB;
+- max session cache: 250 MB.
+
+When a cap is exceeded:
+
+- store omitted representation;
+- show preview explaining size limit;
+- do not block UI.
+
+### Search
+
+Session search is over at most 1,000 entries, normally 100. In-memory filtering is enough.
+
+Saved search via SwiftData should use indexed fields. If thousands of saved items become slow, add a v2 search index after profiling.
+
+### UI Rendering
+
+Quick Switcher:
+
+- fixed size;
+- lazy row rendering;
+- source icons cached in memory;
+- no image thumbnails in v1;
+- no row-by-row filesystem work in SwiftUI body;
+- no synchronous disk reads during list rendering.
+
+### Source App Icons
+
+Resolve icons outside row rendering.
+
+Use a session cache:
+
+```swift
+[String: NSImage]
+```
+
+Fallback to generic app icon if app bundle cannot be resolved.
+
+### Cleanup
+
+On app launch:
+
+- delete stale session cache directory;
+- recreate it;
+- calculate saved storage size lazily.
+
+On quit:
+
+- attempt session cache cleanup;
+- do not rely exclusively on quit cleanup because crashes happen.
+
+---
+
+## 16. Error Handling and Recovery
+
+### Error Types
+
+Define typed errors:
+
+```swift
+enum ClipboardError: Error {
+    case pasteboardAccessDenied
+    case pasteboardReadFailed
+    case unsupportedPasteboardType
+    case sourceAppExcluded
+    case transientOrConcealed
+    case binaryTooLarge
+    case sessionCacheLimitExceeded
+    case storageWriteFailed
+    case accessibilityNotTrusted
+    case previousAppUnavailable
+    case hotKeyRegistrationFailed
+}
+```
+
+### User-Facing Recovery
+
+| Problem | User-facing behavior |
+|---|---|
+| Pasteboard access denied | Show permission status and System Settings guidance. |
+| Accessibility denied | Fall back to copy-only. |
+| Paste failed | Leave item copied; show "press ⌘V" toast. |
+| Hotkey conflict | Keep old shortcut; show error in Preferences. |
+| Storage write failed | Show retry in management window. |
+| Cache limit exceeded | Omit binary representation and explain. |
+| Unsupported type | Store metadata only or skip. |
+| Source app excluded | No UI interruption. |
+
+### No Blocking Alerts During Main Loop
+
+The Quick Switcher should not throw modal alerts during search/paste. Use footer messages and toasts.
+
+### Crash Recovery
+
+On launch:
+
+1. Delete stale session cache blobs.
+2. Load saved history.
+3. Start with empty session.
+4. Resume monitoring only after onboarding/permissions state is known.
+
+No session restoration in v1.
+
+---
+
+## 17. Testing Strategy
+
+### Required Spikes Before Main Implementation
+
+1. Pasteboard access behavior on macOS 15.4+:
+   - allowed;
+   - ask;
+   - denied;
+   - System Settings changes.
+2. Direct paste reliability:
+   - TextEdit;
+   - Notes;
+   - Safari;
+   - Chrome;
+   - Xcode;
+   - Terminal;
+   - Slack/Discord/Electron app;
+   - fullscreen app;
+   - second display.
+3. Quick Switcher panel:
+   - keyboard focus;
+   - Escape;
+   - deactivation;
+   - fullscreen Spaces;
+   - no Dock icon.
+4. Carbon hotkey:
+   - default preset;
+   - alternative presets;
+   - keyboard layouts;
+   - conflict behavior.
+5. Cache blob cleanup:
+   - normal quit;
+   - crash/relaunch;
+   - clear session;
+   - overflow eviction.
+
+### Unit Tests
+
+- `ClipboardNormalizer`
+- content hash generation
+- representation selection
+- omission reasons
+- overflow policy
+- settings encoding/decoding
+- shortcut validation
+- exclusion matching
+- source resolution priority
+- storage path construction
+
+### Integration Tests / Manual Test Matrix
+
+Pasteboard capture:
+
+- plain text;
+- URL from browser;
+- rich text from TextEdit/Pages;
+- HTML from browser;
+- image screenshot;
+- PDF;
+- file copy in Finder;
+- multiple files;
+- password manager transient/concealed content;
+- Universal Clipboard marker if observable;
+- unsupported custom type.
+
+Permissions:
+
+- Accessibility not granted;
+- Accessibility granted;
+- pasteboard access denied;
+- launch at login enabled/disabled;
+- no Input Monitoring prompts.
+
+Storage:
+
+- saved item persists after restart;
+- session item disappears after quit;
+- session cache excluded from backup;
+- saved blobs preserved;
+- clear all data removes saved blobs and SwiftData records;
+- no stale cache after crash.
+
+Performance:
+
+- 100 rapid copies;
+- 1,000 max entries in debug build;
+- large image over cap;
+- 250MB cache cap;
+- switcher open latency.
+
+UI:
+
+- light/dark;
+- reduced motion;
+- VoiceOver;
+- keyboard-only;
+- fullscreen Spaces;
+- multiple displays;
+- different display scale factors.
+
+Distribution:
+
+- Developer ID signed;
+- hardened runtime enabled;
+- notarized;
+- stapled DMG;
+- Gatekeeper first launch;
+- no updater/network SDK;
+- network monitor confirms no outbound attempts during smoke test.
+
+### Do Not Skip
+
+The following are release blockers:
+
+- pasteboard denied state loops or repeated prompts;
+- direct paste breaking copy-only fallback;
+- session cache blobs stored under Application Support;
+- saved items preventing session eviction;
+- Quick Switcher unable to type/search reliably;
+- false privacy text;
+- any networking/analytics dependency;
+- arbitrary shortcut recorder without keyboard-layout tests.
+
+---
+
+## 18. Build Phases
+
+### Phase 0 — Proof Spikes
+
+Build throwaway prototypes for:
+
+- pasteboard access behavior;
+- Carbon hotkey;
+- panel focus/fullscreen behavior;
+- direct paste into target apps;
+- session cache blob cleanup.
+
+Do not build product UI until these pass.
+
+### Phase 1 — App Shell
+
+- AppKit lifecycle.
+- `AppCoordinator`.
+- `NSStatusItem`.
+- Preferences window shell.
+- Onboarding shell.
+- Settings persistence.
+- Launch at login wrapper.
+
+### Phase 2 — Clipboard Monitor
+
+- `changeCount` polling.
+- debounce.
+- access state.
+- marker inspection.
+- exclusion handling.
+- source snapshot.
+- supported text/URL capture.
+
+### Phase 3 — Session Store and Quick Switcher
+
+- in-memory session store;
+- overflow policy;
+- Quick Switcher UI;
+- search;
+- keyboard navigation;
+- copy-only paste.
+
+### Phase 4 — Paste-Back
+
+- Accessibility state UI;
+- `PasteController`;
+- activation/poll/wait logic;
+- CGEvent `⌘V`;
+- fallback to copy-only;
+- manual app test matrix.
+
+### Phase 5 — Storage and Saved History
+
+- SwiftData saved records;
+- `BlobStore`;
+- saved management window;
+- clear/delete flows;
+- storage usage UI.
+
+### Phase 6 — Binary Capture Optional Mode
+
+Only after text/URL flow is stable:
+
+- image/PDF/PDF capture under size caps;
+- cache blobs;
+- saved blob copy;
+- cache cleanup;
+- storage privacy UI.
+
+### Phase 7 — Polish and Release
+
+- VoiceOver;
+- light/dark;
+- reduced motion;
+- performance;
+- notarization;
+- DMG;
+- privacy copy audit;
+- network audit.
+
+---
+
+## 19. Distribution Plan
+
+### Developer ID
+
+V1 ships outside the Mac App Store.
+
+Requirements:
+
+- Developer ID Application certificate;
+- hardened runtime;
+- notarization via `notarytool`;
+- staple app/DMG;
+- DMG created with `hdiutil`;
+- manual download/update.
+
+### Hardened Runtime
+
+Enable hardened runtime.
+
+Do not add unnecessary entitlements.
+
+Accessibility is not an entitlement; it is a runtime TCC trust state.
+
+### Entitlements
+
+For non-sandboxed Developer ID v1:
+
+- no App Sandbox entitlement unless explicitly testing sandbox track;
+- no network entitlements;
+- no Apple Events automation entitlement;
+- no Contacts/Calendar/Photos/etc.;
+- no audio/camera/location.
+
+Important: no network entitlement in a non-sandboxed build does not prove the app cannot network. The proof is code audit, dependency audit, and runtime network monitoring.
+
+### DMG
+
+Use `hdiutil` directly for strict no-third-party compliance.
+
+Optional build-time helper scripts are acceptable only if they do not ship in the app and are reviewed. Prefer native tooling.
+
+### Software Updates
+
+No automatic updates in v1.
+
+Show version in About window.
+
+Future Sparkle integration is a v2 product decision, not v1 architecture.
+
+### Mac App Store Future
+
+Do not promise Mac App Store support without architectural changes.
+
+Expected work:
+
+- enable sandbox;
+- migrate or duplicate storage into sandbox container;
+- review Accessibility justification;
+- test paste-back under sandbox;
+- evaluate App Review risk;
+- update privacy disclosures;
+- remove any non-compliant behavior.
+
+---
+
+## 20. Open Questions
+
+### 1. App Name and Bundle Identifier
+
+Choose before implementation. Storage paths and launch item identity depend on it.
+
+### 2. Sandbox Track
+
+Should v1 be non-sandboxed only, or should a sandboxed experimental build be maintained in parallel?
+
+Recommendation: non-sandboxed Developer ID v1; sandbox spike after paste-back is stable.
+
+### 3. Default Capture Mode
+
+Recommendation: Text + URLs default. Offer All Supported during onboarding.
+
+Decision required because it affects privacy promise and storage implementation.
+
+### 4. Shortcut Presets
+
+Confirm final v1 presets.
+
+Recommendation: `⌘⇧V`, `⌘⌥V`, `⌃⌥V`, `⌘⇧Space`.
+
+### 5. Intel Support
+
+macOS 15 supports Intel Macs. Recommendation: Universal Binary unless there is a strong reason not to.
+
+### 6. Clipboard Restoration
+
+Not in v1. Decide whether to reserve settings/UI language for a v2 advanced option.
+
+### 7. Saved History Search Scale
+
+SwiftData should be enough for v1. Decide at what saved-item count performance testing should trigger an index redesign.
+
+### 8. Binary Capture Timing
+
+Should image/PDF capture be included in initial v1, or shipped as v1.1?
+
+Recommendation: text/URL v1 first, then binary capture once privacy/cache behavior is proven.
+
+### 9. Full App Dock Icon
+
+Recommendation: no Dock icon switching in v1. Revisit after management window behavior is stable.
+
+### 10. App Exclusion Defaults
+
+Recommendation: no default excluded apps, but strongly suggest password managers during onboarding.
+
+Alternative: ship a user-visible suggested exclusion list, disabled until user confirms.
+
+---
+
+## 21. Implementation Guardrails
+
+### Do Not Implement
+
+- Plain `Shift+V`.
+- `CGEventTap` for shortcut capture.
+- Multi-paste in v1.
+- `.nonactivatingPanel` as a hard requirement for v1.
+- Unknown raw UTI capture by default.
+- Temp session blobs under Application Support.
+- `NSUserNotification`.
+- `.menuBarExtra` and custom `NSStatusItem` at the same time.
+- Empty future directories or v2 SwiftData models.
+- Third-party runtime SDKs.
+- Network/update/crash-report code.
+- Claims that non-sandboxed entitlements prevent networking.
+- Claims that deleting files is secure deletion.
+- Claims that direct paste is guaranteed.
+
+### Must Implement
+
+- Pasteboard access state handling.
+- Accessibility state handling.
+- Copy-only fallback.
+- Source app snapshot before debounce.
+- Exclusion before full content read where possible.
+- Transient/concealed marker respect.
+- Session cache cleanup on launch.
+- Backup exclusion for session cache.
+- Hard storage caps for binary capture.
+- Saved session rows can be evicted without deleting saved records.
+- In-app permission/privacy status.
+- Network/dependency audit before release.
+- Manual app matrix for paste-back.
+
+### Source API Notes
+
+These Apple APIs/concepts are central to the implementation and should be verified against current docs during development:
+
+- `NSPasteboard.general`
+- `NSPasteboard.changeCount`
+- `NSPasteboard.accessBehavior` and `NSPasteboard.AccessBehavior` on macOS 15.4+
+- `NSPasteboard.PasteboardType`
+- `NSRunningApplication.activate(from:options:)`
+- `AXIsProcessTrusted()`
+- `AXIsProcessTrustedWithOptions(_:)`
+- `CGEvent(keyboardEventSource:virtualKey:keyDown:)`
+- `CGEvent.post(tap:)`
+- `SMAppService.mainApp`
+- `LSUIElement`
+
+Reference links:
+
+- https://developer.apple.com/documentation/appkit/nspasteboard
+- https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-86972
+- https://developer.apple.com/documentation/appkit/nsrunningapplication
+- https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted
+- https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions
+- https://developer.apple.com/documentation/servicemanagement/smappservice
+- https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp
+
+---
+
+## Final Assessment
+
+The app is buildable, but only with the revised assumptions in this document.
+
+Go for a focused v1 prototype if the Phase 0 spikes pass.
+
+No-go if any of these remain unresolved:
+
+- pasteboard access prompts/denials are not handled;
+- Quick Switcher cannot reliably accept keyboard input;
+- copy-only fallback is not first-class;
+- direct paste is described as guaranteed;
+- temporary blobs are stored in Application Support;
+- session overflow protects saved rows from session eviction;
+- privacy text overstates network or storage guarantees.
+
+---
+
+*End of ARCHITECTURE.md — revised v1.1*
