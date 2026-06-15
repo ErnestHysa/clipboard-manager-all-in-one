@@ -137,12 +137,18 @@ final class AppCoordinator {
         #endif
     }
 
-    // MARK: - Copy-Back (Phase 4.5 — stub for now)
+    // MARK: - Copy-Back (Phase 4.5)
 
     func copyEntryBack(_ entry: ClipboardEntry) {
-        // Phase 4.5: write text to pasteboard with self-write suppression
+        // Arm self-write suppression BEFORE writing to prevent re-capture
+        clipboardMonitor?.armSelfWriteSuppression()
+
+        // Write the text to the pasteboard
+        let writer = PasteboardWriter()
+        writer.writeText(from: entry)
+
         #if DEBUG
-        print("[CopyBack] Stub: \(entry.preview.title)")
+        print("[CopyBack] Copied: \(entry.preview.title)")
         #endif
     }
 }
