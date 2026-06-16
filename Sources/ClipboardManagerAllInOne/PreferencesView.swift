@@ -97,19 +97,62 @@ struct PreferencesView: View {
 
             Divider()
 
-            Label(viewModel.automaticPasteStatusText, systemImage: axStatusIcon)
-                .font(.callout)
-                .foregroundStyle(viewModel.axTrusted ? .green : .orange)
+            automaticPasteStatusBlock
 
             Text(viewModel.pasteModeHelpText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if viewModel.showsAccessibilityAction {
-                Button(viewModel.accessibilityActionButtonLabel) {
+            HStack(spacing: 8) {
+                Button("Open Accessibility Settings\u{2026}") {
                     viewModel.openAccessibilitySettings()
                 }
+                Button("Request Permission Again") {
+                    viewModel.requestAccessibilityPrompt()
+                }
+                Button("Refresh Status") {
+                    viewModel.refreshAccessibilityStatus()
+                }
+            }
+        }
+    }
+
+    /// Status block: mode, Accessibility state, app identity.
+    /// All values come from the live `axDiagnostic` snapshot — nothing is
+    /// cached and the snapshot is refreshed on every window open, activation,
+    /// and explicit refresh click.
+    private var automaticPasteStatusBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: axStatusIcon)
+                Text(viewModel.accessibilityStatusLine)
+                    .font(.callout)
+                    .foregroundStyle(viewModel.axTrusted ? .green : .orange)
+            }
+            if !viewModel.accessibilityWarningText.isEmpty {
+                Text(viewModel.accessibilityWarningText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                row(label: "Mode", value: viewModel.pasteMode.displayName)
+                row(label: "Accessibility", value: viewModel.axTrusted ? "Granted" : "Permission Needed")
+                row(label: "Bundle ID", value: viewModel.axDiagnostic.bundleIdentifier)
+                row(label: "App path", value: viewModel.axDiagnostic.bundlePath)
+                row(label: "Signing", value: viewModel.signingLabel)
+            }
+            .padding(8)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            .textSelection(.enabled)
+
+            HStack {
+                Button("Copy Troubleshooting Command") {
+                    viewModel.copyTroubleshootingCommand()
+                }
+                .help(viewModel.tccutilResetCommand)
             }
         }
     }

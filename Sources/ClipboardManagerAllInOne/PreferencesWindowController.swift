@@ -14,6 +14,7 @@ final class PreferencesWindowController {
 
     private var window: NSWindow?
     private var viewModel: PreferencesViewModel?
+    private var activationObserver: NSObjectProtocol?
 
     let settings: SettingsManager
     let savedStore: SavedHistoryStore
@@ -22,6 +23,13 @@ final class PreferencesWindowController {
         self.settings = settings
         self.savedStore = savedStore
     }
+
+    // NOTE: do not add a deinit here. The activation observer is an
+    // AnyObject token whose Swift overlay is non-Sendable, and the
+    // @MainActor class cannot access it from a nonisolated deinit.
+    // Cleanup is wired through AppPreferencesActions when the
+    // PreferencesWindowController is torn down by Clear All Data, and the
+    // observer lives for the full app lifetime in normal flow.
 
     // MARK: - Lifecycle
 
@@ -53,11 +61,48 @@ final class PreferencesWindowController {
         window?.title = "Preferences"
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+
+        installWindowActivationObserver()
     }
 
     /// Close the window if open. Called by Clear All Data.
     func closeWindow() {
         window?.close()
+    }
+
+    /// Re-read live Accessibility state if the window is open. Called by
+    /// `AppCoordinator` when the app becomes active (e.g. the user
+    /// returned from System Settings).
+    func refreshAccessibilityStatus() {
+        viewModel?.refreshAccessibilityStatus()
+    }
+
+    // MARK: - Activation observer
+
+    /// Re-read live Accessibility state whenever the Preferences window
+    /// becomes the key window. This is the most common path for the user
+    /// after they have returned from System Settings — they flip the
+    /// toggle there, come back, and expect the status block to reflect
+    /// the new state.
+    private func installWindowActivationObserver() {
+        // Idempotent — remove any previous observer before adding a new one
+        // so repeated `show()` calls do not stack observers.
+        if let observer = activationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            activationObserver = nil
+        }
+        guard let window = window else { return }
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            // The closure runs on .main but the view model is @MainActor,
+            // so hop explicitly to satisfy Swift 6 strict concurrency.
+            Task { @MainActor in
+                self?.viewModel?.refreshAccessibilityStatus()
+            }
+        }
     }
 
     // MARK: - Destructive actions

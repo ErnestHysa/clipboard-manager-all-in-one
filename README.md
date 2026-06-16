@@ -150,7 +150,7 @@ Open **Preferences…** from the menu bar. The window has five sections:
 
 - **General** — Launch at Login toggle, shortcuts to Saved History and the Privacy Notice.
 - **Capture** — Capturing toggle (pause/resume), read-only session limit, Manage Excluded Apps, Clear Current Session.
-- **Paste** — Paste Mode picker (Copy Only / Automatic Paste), Accessibility status, and an "Enable Automatic Paste…" button that appears only when needed.
+- **Paste** — Paste Mode picker (Copy Only / Automatic Paste), live Accessibility status block (mode, trust, bundle id, app path, signing class) and three buttons: Open Accessibility Settings, Request Permission Again, Refresh Status. A "Copy Troubleshooting Command" button copies the exact `tccutil reset Accessibility <bundle-id>` line to the clipboard — the app does not run it.
 - **Saved History** — saved item count, storage size, warning threshold, storage path, Open / Clear / Reveal in Finder.
 - **Privacy** — short privacy summary and Clear All Data.
 
@@ -183,8 +183,60 @@ If permission is declined or not yet granted:
 - The selected item is still copied to the clipboard.
 - You can paste manually with Cmd+V.
 - A "Enable Automatic Paste..." item appears in the menu bar, linking to System Settings.
+- The confirmation in the Quick Switcher says "Copied — Automatic Paste needs Accessibility permission." For unsigned ad-hoc builds, it says "Copied — Accessibility permission may need to be re-granted for this build." instead.
 
 Some apps may refuse synthetic paste events (e.g. certain sandboxed apps or security-focused input fields). In those cases, press Cmd+V manually after the item is copied.
+
+**The Accessibility grant is not cached.** Every check calls `AXIsProcessTrusted()` afresh — the status bar can change at any moment. The Preferences → Paste section shows a live diagnostic block (mode, Accessibility state, bundle id, app path, signing class) plus a "Refresh Status" button. The same status is reflected in the menu bar's "Paste Mode: …" line and a "Refresh Accessibility Status" item.
+
+**The Accessibility prompt is asynchronous.** When you call `AXIsProcessTrustedWithOptions` with the prompt option, macOS shows the prompt and the call returns immediately. Trust does not become `true` synchronously — you must grant it in System Settings, and on some macOS versions a relaunch is required.
+
+**The app cannot grant itself Accessibility.** Only the user, via System Settings > Privacy & Security > Accessibility, can grant this. The app's only options are to open the settings pane or, as a last resort, suggest the `tccutil reset` command in the troubleshooting button.
+
+### Automatic Paste permission troubleshooting
+
+**Symptom:** You granted Accessibility, rebuilt the app, and the Preferences → Paste section now reads "Permission Needed" even though the toggle in System Settings > Privacy & Security > Accessibility appears enabled.
+
+**Why:** macOS Accessibility grants are tied to the app's identity. After an unsigned or ad-hoc rebuild, macOS may treat the new build as a different binary, and the old grant no longer applies. The running app, the binary, and the on-disk path all need to match what macOS granted against.
+
+**Stable local QA install:**
+
+```bash
+./Scripts/install-local-qa.sh
+open ~/Applications/ClipboardManagerAllInOne.app
+```
+
+This builds the app, copies it to `~/Applications/ClipboardManagerAllInOne.app` (a stable path), and re-opens it from there. The grant is more likely to survive subsequent rebuilds because the bundle path no longer changes.
+
+**Reset and re-grant:**
+
+```bash
+./Scripts/dev/reset-accessibility-permission.sh
+```
+
+This runs `tccutil reset Accessibility com.local.clipboard-manager-all-in-one` and prints next-step instructions. It does not edit the TCC database, does not use sqlite, and does not touch any system files. After running it:
+
+1. Quit the app (Cmd+Q from the menu bar).
+2. Reopen the app from a stable installed path (`~/Applications/ClipboardManagerAllInOne.app`).
+3. Enable Automatic Paste in Preferences.
+4. Grant Accessibility in System Settings > Privacy & Security > Accessibility.
+5. Quit and relaunch the app if macOS requires it.
+
+The same `tccutil reset …` command is available in Preferences → Paste as the "Copy Troubleshooting Command" button — clicking it copies the command to your clipboard so you can paste it into Terminal.
+
+**Optional development signing (most stable):**
+
+If you have an Apple Development or Developer ID Application certificate in your login keychain, sign the local QA install with it:
+
+```bash
+export LOCAL_CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"
+./Scripts/install-local-qa.sh
+open ~/Applications/ClipboardManagerAllInOne.app
+```
+
+A real signature makes the Accessibility grant far more stable across rebuilds. Without a real certificate, the script preserves the existing ad-hoc signature and prints a warning — the app still works, but you may need to re-grant more often.
+
+The app does not edit the TCC database, does not use sqlite to manipulate `TCC.db`, and does not ship Developer ID credentials.
 
 ## App Exclusions
 
@@ -205,18 +257,15 @@ Another app may already own that shortcut. Open the menu bar item and check for 
 Launch at Login may require a proper signed `.app` bundle. An unsigned SwiftPM executable run directly is often not recognized by macOS as a login item. Run the app from the `.app` bundle produced by `./Scripts/build-app.sh`. If the toggle shows an error in Preferences, that is `SMAppService` rejecting the registration — see the Launch at Login section above.
 
 **Automatic Paste does not paste automatically:**
-Accessibility permission may not be granted, or you may need to relaunch the app after granting it. See the Automatic Paste / Accessibility section below.
+- Accessibility permission may not be granted, or you may need to relaunch the app after granting it. See the Automatic Paste / Accessibility section above.
+- After a rebuild, the Accessibility grant may be lost because the build is no longer the same binary. Install to a stable path and reset the grant — see the "Automatic Paste permission troubleshooting" section.
+- Some apps ignore synthetic Cmd+V events. Press Cmd+V manually.
 
 **No items appear after copying:**
 - Make sure you have completed the first-launch privacy notice (check for "Complete Setup..." in the menu).
 - Make sure capture is not paused (check the menu for "Resume Capture").
 - Check that the source app is not excluded.
 - The monitor polls every 0.5 seconds, so allow a brief moment after copying.
-
-**Automatic Paste does not paste automatically:**
-- Accessibility permission may not be granted. Check System Settings > Privacy & Security > Accessibility.
-- You may need to quit and relaunch the app after granting Accessibility.
-- Some apps ignore synthetic Cmd+V events. Press Cmd+V manually.
 
 **macOS shows a pasteboard access banner:**
 macOS 15.4+ may display a transient banner ("Clipboard Manager pasted from AppName") when the app reads clipboard contents. This is expected behavior.
@@ -248,6 +297,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 7: Preferences window and Launch at Login
 - [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
 - [x] Phase 8A: Quick Switcher interaction polish (star-click bug fix, sibling row/star buttons, footer hints, context menu)
+- [x] Phase 8B: Accessibility permission stability — live diagnostic snapshot, `tccutil reset` troubleshooting button, local QA install script, accessibility reset script, no cached trust state, stable dev-signing flow
 
 ## Architecture
 

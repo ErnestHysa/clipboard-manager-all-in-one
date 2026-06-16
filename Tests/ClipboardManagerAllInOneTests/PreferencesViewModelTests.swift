@@ -15,13 +15,25 @@ final class PreferencesViewModelTests: XCTestCase {
         settings: SettingsManager,
         savedStore: SavedHistoryStore,
         axTrusted: Bool = false,
+        axDiagnostic: AccessibilityDiagnosticSnapshot? = nil,
         launchAtLoginEnabled: Bool = false
     ) -> PreferencesViewModel {
-        PreferencesViewModel(
+        let defaultDiagnostic = AccessibilityDiagnosticSnapshot(
+            isTrusted: axTrusted,
+            bundleIdentifier: "com.local.clipboard-manager-all-in-one",
+            executablePath: "/tmp/fake/path",
+            bundlePath: "/tmp/fake/path",
+            codeSignatureSummary: "Ad-hoc (assumed)",
+            isAdHocSigned: true,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: false
+        )
+        return PreferencesViewModel(
             settings: settings,
             savedStore: savedStore,
             sessionItemCount: 0,
             axTrustedProvider: { axTrusted },
+            axDiagnosticProvider: { axDiagnostic ?? defaultDiagnostic },
             loginItemEnabledProvider: { launchAtLoginEnabled },
             loginItemSetter: { _ in },          // no-op setter for tests
             storageStatusProvider: {
@@ -336,5 +348,241 @@ final class PreferencesViewModelTests: XCTestCase {
         let vm = makeViewModel(settings: settings, savedStore: store)
 
         XCTAssertEqual(vm.sessionLimitLabel, "Current session limit: 100 items")
+    }
+
+    // MARK: - Diagnostic snapshot (Phase 8B)
+
+    /// The view model must read the live snapshot at init and during refresh.
+    func testInitPopulatesDiagnosticFromProvider() {
+        let snapshot = AccessibilityDiagnosticSnapshot(
+            isTrusted: true,
+            bundleIdentifier: "com.test.snapshot",
+            executablePath: "/usr/bin/false",
+            bundlePath: "/Applications/Something.app",
+            codeSignatureSummary: "Apple Development: Someone (TEAM)",
+            isAdHocSigned: false,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: true
+        )
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(
+            settings: settings,
+            savedStore: store,
+            axTrusted: true,
+            axDiagnostic: snapshot
+        )
+
+        XCTAssertEqual(vm.axDiagnostic, snapshot)
+        XCTAssertEqual(vm.signingLabel, "Apple Development")
+    }
+
+    /// `refresh()` must re-pull both `axTrusted` and `axDiagnostic`. We
+    /// use a mutable provider to simulate a System Settings toggle that
+    /// changes between calls.
+    func testRefreshReReadsLiveTrustAndSnapshot() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+
+        var liveTrusted = false
+        let liveSnapshot = AccessibilityDiagnosticSnapshot(
+            isTrusted: false,
+            bundleIdentifier: "com.local.clipboard-manager-all-in-one",
+            executablePath: "/tmp/old",
+            bundlePath: "/tmp/old.app",
+            codeSignatureSummary: "Ad-hoc (assumed)",
+            isAdHocSigned: true,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: false
+        )
+        let updatedSnapshot = AccessibilityDiagnosticSnapshot(
+            isTrusted: true,
+            bundleIdentifier: "com.local.clipboard-manager-all-in-one",
+            executablePath: "/Users/me/Applications/ClipboardManagerAllInOne.app/Contents/MacOS/ClipboardManagerAllInOne",
+            bundlePath: "/Users/me/Applications/ClipboardManagerAllInOne.app",
+            codeSignatureSummary: "Apple Development: Me (TEAM)",
+            isAdHocSigned: false,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: true
+        )
+        var snapshot = liveSnapshot
+        let vm = PreferencesViewModel(
+            settings: settings,
+            savedStore: store,
+            axTrustedProvider: { liveTrusted },
+            axDiagnosticProvider: { snapshot },
+            loginItemEnabledProvider: { false },
+            loginItemSetter: { _ in },
+            storageStatusProvider: {
+                StorageStatus(
+                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
+                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
+                    savedHistoryStoreExists: false,
+                    savedHistorySizeBytes: 0,
+                    formattedSavedHistorySize: "0 B"
+                )
+            }
+        )
+
+        XCTAssertFalse(vm.axTrusted)
+        XCTAssertEqual(vm.signingLabel, "Ad-hoc")
+
+        // Simulate the user returning from System Settings with a
+        // stable-path install that was signed with an Apple Development
+        // certificate.
+        liveTrusted = true
+        snapshot = updatedSnapshot
+        vm.refresh()
+
+        XCTAssertTrue(vm.axTrusted)
+        XCTAssertEqual(vm.signingLabel, "Apple Development")
+        XCTAssertEqual(vm.axDiagnostic.bundlePath, "/Users/me/Applications/ClipboardManagerAllInOne.app")
+    }
+
+    func testAccessibilityStatusLineForCopyOnly() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+        XCTAssertEqual(vm.pasteMode, .copyOnly)
+        XCTAssertTrue(vm.accessibilityStatusLine.contains("not required"))
+    }
+
+    func testAccessibilityStatusLineForAutomaticPasteUntrusted() {
+        let settings = makeSettings()
+        settings.pasteMode = .pasteDirectly
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store, axTrusted: false)
+        XCTAssertTrue(vm.accessibilityStatusLine.contains("needs Accessibility"))
+    }
+
+    func testAccessibilityStatusLineForAutomaticPasteTrusted() {
+        let settings = makeSettings()
+        settings.pasteMode = .pasteDirectly
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store, axTrusted: true)
+        XCTAssertEqual(vm.accessibilityStatusLine, "Automatic Paste is available.")
+    }
+
+    func testAccessibilityWarningHiddenInCopyOnly() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store, axTrusted: false)
+        XCTAssertEqual(vm.accessibilityWarningText, "")
+    }
+
+    func testAccessibilityWarningShownWhenUntrustedAndAutomaticPasteOn() {
+        let settings = makeSettings()
+        settings.pasteMode = .pasteDirectly
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store, axTrusted: false)
+        let warning = vm.accessibilityWarningText
+        XCTAssertTrue(warning.contains("treating this build as a different app"))
+        XCTAssertTrue(warning.contains("ad-hoc"))
+    }
+
+    func testAccessibilityWarningMentionsSigningWhenNotAdHoc() {
+        let settings = makeSettings()
+        settings.pasteMode = .pasteDirectly
+        let store = SavedHistoryStore.makeInMemory()
+        let snapshot = AccessibilityDiagnosticSnapshot(
+            isTrusted: false,
+            bundleIdentifier: "com.local.clipboard-manager-all-in-one",
+            executablePath: "/Applications/X.app",
+            bundlePath: "/Applications/X.app",
+            codeSignatureSummary: "Unknown",
+            isAdHocSigned: false,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: false
+        )
+        let vm = makeViewModel(
+            settings: settings,
+            savedStore: store,
+            axTrusted: false,
+            axDiagnostic: snapshot
+        )
+        XCTAssertTrue(vm.accessibilityWarningText.contains("not signed with a Developer ID or Apple Development"))
+    }
+
+    func testTccutilResetCommandExposed() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+        // The command must include the live bundle identifier. In the
+        // test runner that bundle id is the xctest tool's
+        // (com.apple.dt.xctest.tool), but the format and prefix are
+        // what we care about: the command is "tccutil reset
+        // Accessibility <bundle-id>".
+        XCTAssertTrue(vm.tccutilResetCommand.hasPrefix("tccutil reset Accessibility "))
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.local.clipboard-manager-all-in-one"
+        XCTAssertTrue(vm.tccutilResetCommand.contains(bundleID),
+                      "Reset command should include the live bundle id. Got: \(vm.tccutilResetCommand)")
+    }
+
+    func testCopyTroubleshootingCommandWritesToPasteboard() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        // We cannot use a private NSPasteboard in this test because
+        // the model writes to the system general pasteboard. Save and
+        // restore so the test is hermetic.
+        let previousContents = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let previousContents {
+                NSPasteboard.general.setString(previousContents, forType: .string)
+            }
+        }
+
+        vm.copyTroubleshootingCommand()
+        let copied = NSPasteboard.general.string(forType: .string)
+        XCTAssertEqual(copied, vm.tccutilResetCommand)
+    }
+
+    /// `selectPasteMode` must re-read both `axTrusted` and the
+    /// diagnostic snapshot so the UI does not show stale values.
+    func testSelectPasteModeReReadsDiagnostic() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let snapshot = AccessibilityDiagnosticSnapshot(
+            isTrusted: true,
+            bundleIdentifier: "com.local.clipboard-manager-all-in-one",
+            executablePath: "/Applications/X.app",
+            bundlePath: "/Applications/X.app",
+            codeSignatureSummary: "Apple Development: Me (TEAM)",
+            isAdHocSigned: false,
+            isDeveloperIDSigned: false,
+            isAppleDevelopmentSigned: true
+        )
+        // Mutable provider so we can simulate the System Settings toggle
+        // happening between init and selectPasteMode.
+        var liveTrusted = false
+        let vm = PreferencesViewModel(
+            settings: settings,
+            savedStore: store,
+            axTrustedProvider: { liveTrusted },
+            axDiagnosticProvider: { snapshot },
+            loginItemEnabledProvider: { false },
+            loginItemSetter: { _ in },
+            storageStatusProvider: {
+                StorageStatus(
+                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
+                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
+                    savedHistoryStoreExists: false,
+                    savedHistorySizeBytes: 0,
+                    formattedSavedHistorySize: "0 B"
+                )
+            }
+        )
+        XCTAssertFalse(vm.axTrusted)
+        XCTAssertEqual(vm.signingLabel, "Apple Development") // from snapshot
+
+        // Simulate the user flipping the System Settings switch on.
+        liveTrusted = true
+        // Forcing selectPasteMode to copyOnly should still re-read
+        // live trust and the snapshot via the injected providers.
+        vm.selectPasteMode(.copyOnly)
+        XCTAssertTrue(vm.axTrusted)
+        XCTAssertEqual(vm.signingLabel, "Apple Development")
     }
 }

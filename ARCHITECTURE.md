@@ -2,7 +2,7 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after senior macOS engineering review  
+**Revision reason:** Updated after Phase 8B (Accessibility permission stability)  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 8A
+## 0. Implemented through Phase 8B
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -70,6 +70,15 @@ contradicts this checklist, this section is authoritative.
 - [x] Quick Switcher row context menu — Copy/Paste, Save/Remove from Saved, Delete from Current Session; delete removes only the session row, not the saved record
 - [x] Quick Switcher accessibility polish — row body button label/hint, star button label/hint, native-feeling 32x32 star hit area
 - [x] `AppCoordinator.removeSaved(_:)` and `AppCoordinator.deleteEntryFromSession(_:)` wired into the new context menu and tested at the type level
+- [x] Phase 8B: Accessibility permission stability — no cached trust state, `AXIsProcessTrusted()` is read live at every refresh point (Preferences open, window activation, app activation, paste-mode toggle, every direct-paste attempt, and explicit Refresh click)
+- [x] Phase 8B: `AccessibilityDiagnosticSnapshot` exposes bundle identifier, app path, executable path, and a runtime signature class (Developer ID / Apple Development / Ad-hoc / Unknown) so the user can verify the running app is the one macOS sees in Privacy & Security
+- [x] Phase 8B: Preferences → Paste shows the live diagnostic block plus a `tccutil reset Accessibility <bundle-id>` "Copy Troubleshooting Command" button; the app does not run the reset itself
+- [x] Phase 8B: `PasteController` re-checks `AXIsProcessTrusted()` immediately before posting `CGEvent` and uses a context-aware fallback message (ad-hoc builds get a re-grant hint, signed builds get a generic needs-permission line)
+- [x] Phase 8B: Menu bar shows a "Paste Mode: … — Permission Needed" suffix and a "Refresh Accessibility Status" item in Automatic Paste mode
+- [x] Phase 8B: `Scripts/install-local-qa.sh` builds, copies to `~/Applications/ClipboardManagerAllInOne.app` (or `/Applications` with `--system`), preserves the ad-hoc signature by default, and supports `LOCAL_CODESIGN_IDENTITY` for Apple Development or Developer ID re-signing
+- [x] Phase 8B: `Scripts/dev/reset-accessibility-permission.sh` uses the public `tccutil reset Accessibility <bundle-id>` mechanism to recover from stuck TCC state without editing the TCC database; ships with `--help` and explicit next-step instructions
+- [x] Phase 8B: Release verification and clear-all-data flows verified to leave no stale trust state — Accessibility is OS-owned and not stored in `UserDefaults` or cleared by `Clear All Data`
+- [x] Phase 8B: Diagnostic snapshot reads signing identity via `SecCodeCopySelf` + `SecCodeCopyStaticCode` + `SecCodeCopySigningInformation` — no shell-out from app code; detailed authority printed by shell scripts via `codesign -dv`
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
@@ -139,9 +148,14 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 8B (shortcut customization) if more alpha
-QA issues are not surfaced. Phase 8A deliberately did not add a shortcut
-recorder; that is Phase 8B scope.
+**Next recommended phase:** Phase 8C. Phase 8B was the Accessibility
+permission stability work (diagnostic snapshot, local QA install script,
+`reset-accessibility-permission.sh` script, live trust refresh points).
+Phase 8C is shortcut customization: a recorder UI for `Cmd+Shift+V` and
+any future shortcuts, persisted via `UserDefaults`, with a conflict
+detector. The recorder is deliberately deferred so the permission work
+could land first; if more alpha QA permission issues are found, those
+take priority over the recorder.
 
 ---
 
@@ -1801,13 +1815,39 @@ Tune with real testing.
 
 Direct paste via synthetic keyboard event requires Accessibility trust.
 
-Use:
+Phase 8B behaviour:
 
-- `AXIsProcessTrusted()` to check current state.
-- `AXIsProcessTrustedWithOptions` with prompt only from an explicit user action, not silently at launch.
-- Open System Settings to Accessibility from Preferences/onboarding.
+- `AXIsProcessTrusted()` is called live at every refresh point — there is
+  no cached "isAccessibilityTrusted" property in `UserDefaults` or
+  anywhere else. The OS is the only source of truth.
+- The Preferences window shows a live diagnostic block (bundle id, app
+  path, signing class) and a `tccutil reset Accessibility <bundle-id>`
+  "Copy Troubleshooting Command" button. The app does not run the reset
+  itself.
+- `PasteController` re-checks `AXIsProcessTrusted()` immediately before
+  posting `CGEvent`, and uses a context-aware fallback message.
+- `Scripts/install-local-qa.sh` installs the app to a stable local path
+  (`~/Applications/ClipboardManagerAllInOne.app`) so macOS TCC sees the
+  same bundle path between launches; the user can re-sign with
+  `LOCAL_CODESIGN_IDENTITY` for further stability.
+- `Scripts/dev/reset-accessibility-permission.sh` is the public,
+  Apple-supported recovery path. We do not edit `TCC.db` or use sqlite.
 
-Do not claim the user must relaunch after granting permission unless testing proves it for the target macOS build.
+Rules:
+
+- Use `AXIsProcessTrusted()` to check current state. **Do not cache.**
+- Use `AXIsProcessTrustedWithOptions` with the prompt option only from
+  an explicit user action (mode switch, "Request Permission Again",
+  first direct paste). Never silently at launch.
+- The prompt is asynchronous — the return value does not become `true`
+  synchronously. The user must grant in System Settings and may need
+  to relaunch.
+- The app cannot grant itself Accessibility. Only the user, via System
+  Settings, can grant this.
+- `Input Monitoring` is not required for any v1 feature.
+- After granting Accessibility, an unsigned ad-hoc rebuild may be
+  treated as a different binary by macOS TCC. This is documented
+  behavior, not an app bug.
 
 ### Posting `⌘V`
 

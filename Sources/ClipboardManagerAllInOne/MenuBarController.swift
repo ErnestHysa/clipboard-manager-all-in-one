@@ -25,6 +25,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onClearSavedHistory: (() -> Void)?
     var onClearAllData: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
+    /// Fired when the user clicks "Refresh Accessibility Status" in the
+    /// menu. AppCoordinator re-reads live trust and the diagnostic
+    /// snapshot, and the menu re-renders on the next open.
+    var onRefreshAccessibilityStatus: (() -> Void)?
 
     /// Snapshot of the last external app, refreshed by the coordinator.
     private var lastExternalAppName: String?
@@ -164,6 +168,20 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         enableItem.tag = MenuItemTags.enableAutoPaste
         enableItem.isHidden = true
         menu.addItem(enableItem)
+
+        // Refresh Accessibility Status — always available (hidden in copyOnly
+        // via refreshPasteModeMenu), so the user can re-read live trust
+        // after toggling the System Settings switch.
+        let refreshAXItem = NSMenuItem(
+            title: "Refresh Accessibility Status",
+            action: #selector(refreshAccessibilityStatus),
+            keyEquivalent: ""
+        )
+        refreshAXItem.target = self
+        refreshAXItem.isEnabled = true
+        refreshAXItem.tag = MenuItemTags.refreshAccessibility
+        refreshAXItem.isHidden = true
+        menu.addItem(refreshAXItem)
 
         menu.addItem(.separator())
 
@@ -309,11 +327,24 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// Refresh the paste mode label and the "Enable Automatic Paste" item
     /// based on the current settings and Accessibility trust state.
+    ///
+    /// Trust is read live from `AXIsProcessTrusted()` every time the menu
+    /// is about to be shown. The status text is intentionally short — the
+    /// full diagnostic lives in Preferences.
     func refreshPasteModeMenu() {
         guard let menu = statusItem?.menu else { return }
 
         if let modeItem = menu.item(withTag: MenuItemTags.pasteMode) {
-            modeItem.title = "Paste Mode: \(settings.pasteMode.displayName)"
+            let axOK = AccessibilityPermissionController.isTrusted()
+            let needsAX = settings.pasteMode == .pasteDirectly && !axOK
+            let suffix: String
+            if settings.pasteMode == .pasteDirectly {
+                suffix = axOK ? "" : " — Permission Needed"
+            } else {
+                suffix = ""
+            }
+            modeItem.title = "Paste Mode: \(settings.pasteMode.displayName)\(suffix)"
+            _ = needsAX // used below for the Enable item
         }
 
         if let enableItem = menu.item(withTag: MenuItemTags.enableAutoPaste) {
@@ -321,6 +352,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let needsAX = settings.pasteMode == .pasteDirectly
                           && !AccessibilityPermissionController.isTrusted()
             enableItem.isHidden = !needsAX
+        }
+
+        if let refreshItem = menu.item(withTag: MenuItemTags.refreshAccessibility) {
+            // Only worth showing in Automatic Paste mode where trust matters.
+            refreshItem.isHidden = settings.pasteMode == .copyOnly
         }
     }
 
@@ -403,6 +439,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         onEnableAutomaticPaste?()
     }
 
+    @objc private func refreshAccessibilityStatus() {
+        onRefreshAccessibilityStatus?()
+    }
+
     @objc private func clearSession() {
         onClearSession?()
     }
@@ -457,5 +497,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         static let clearSavedHistory = 108
         static let clearAllData = 109
         static let preferences = 110
+        static let refreshAccessibility = 111
     }
 }

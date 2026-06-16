@@ -187,8 +187,34 @@ final class ClearAllDataTests: XCTestCase {
         }
     }
 
-    // MARK: - Helpers
+    // MARK: - Phase 8B: no AX/UserDefaults coupling
 
+    /// Clear All Data must not touch any "isAccessibilityTrusted" key in
+    /// UserDefaults. Trust is OS-owned and the app never persists it.
+    /// This test uses the real SettingsManager and asserts that the
+    /// default suite never sees an accessibility key.
+    func testClearAllDataDoesNotMarkAccessibilityInUserDefaults() {
+        let suite = "test-clear-ax-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let settings = SettingsManager(defaults: defaults)
+
+        // No AX key should exist before, and resetAllSettings must not
+        // create one.
+        XCTAssertNil(defaults.object(forKey: "isAccessibilityTrusted"))
+        XCTAssertNil(defaults.object(forKey: "axTrusted"))
+        XCTAssertNil(defaults.object(forKey: "accessibilityTrusted"))
+        XCTAssertNil(defaults.object(forKey: "accessibility"))
+
+        settings.resetAllSettings()
+
+        for key in ["isAccessibilityTrusted", "axTrusted", "accessibilityTrusted", "accessibility"] {
+            XCTAssertNil(defaults.object(forKey: key),
+                         "Clear All Data must not write AX state for key \(key)")
+        }
+    }
+
+    /// Test helper: build a ClipboardEntry with the same shape used by
+    /// the other test suites so we can exercise the storage layers.
     private func makeEntry(text: String) -> ClipboardEntry {
         ClipboardEntry(
             source: .unknown,

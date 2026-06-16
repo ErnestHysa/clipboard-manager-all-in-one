@@ -31,6 +31,7 @@ final class AppCoordinator {
     // Cancellables for observing store changes
     private var sessionObserver: AnyCancellable?
     private var savedObserver: AnyCancellable?
+    private var appActivationObserver: NSObjectProtocol?
 
     init() {}
 
@@ -43,6 +44,7 @@ final class AppCoordinator {
         setupShortcut()
         setupPanel()
         setupActiveAppTracker()
+        setupAppActivationObserver()
 
         if privacy.privacyReminderAcknowledged {
             // Returning user — start capture immediately.
@@ -57,6 +59,10 @@ final class AppCoordinator {
         clipboardMonitor?.stop()
         shortcutManager?.cleanup()
         activeAppTracker?.stop()
+        if let observer = appActivationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appActivationObserver = nil
+        }
     }
 
     // MARK: - Setup
@@ -103,6 +109,13 @@ final class AppCoordinator {
         }
         controller.onEnableAutomaticPaste = {
             AccessibilityPermissionController.openAccessibilitySettings()
+        }
+        controller.onRefreshAccessibilityStatus = { [weak self] in
+            // The menu bar just needs to re-render with the live trust
+            // state. We also push the new value to the Preferences view
+            // model in case the window is open.
+            self?.menuBarController?.refreshPasteModeMenu()
+            self?.preferencesController?.refreshAccessibilityStatus()
         }
         controller.onClearSession = { [weak self] in
             self?.clearSession()
@@ -222,6 +235,27 @@ final class AppCoordinator {
         tracker.start()
         self.activeAppTracker = tracker
         refreshExcludeMenuItem()
+    }
+
+    /// When the app comes to the front (the user clicked the menu bar icon
+    /// or returned from System Settings), refresh any UI that displays live
+    /// Accessibility state. This is the canonical "trust changed, redraw"
+    /// path. Trust is read live — we do not cache.
+    private func setupAppActivationObserver() {
+        if let observer = appActivationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            appActivationObserver = nil
+        }
+        appActivationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.menuBarController?.refreshPasteModeMenu()
+                self?.preferencesController?.refreshAccessibilityStatus()
+            }
+        }
     }
 
     // MARK: - Onboarding / Privacy

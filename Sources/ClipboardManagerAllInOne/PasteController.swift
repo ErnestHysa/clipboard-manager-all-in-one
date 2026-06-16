@@ -22,6 +22,17 @@ final class PasteController {
     var accessibilityChecker: () -> Bool = { AccessibilityPermissionController.isTrusted() }
     /// Injectable for testing. Production default posts a real CGEvent.
     var keyboardPoster: () -> Bool = { KeyboardEventPoster.postCommandV() }
+    /// Injectable for testing. Production default uses the live diagnostic
+    /// snapshot to choose the most accurate fallback message — ad-hoc
+    /// builds get the "may need to be re-granted for this build" line,
+    /// signed builds get the standard "needs Accessibility permission".
+    var fallbackMessageProvider: () -> String = {
+        let diagnostic = AccessibilityPermissionController.diagnosticSnapshot()
+        if diagnostic.isAdHocSigned {
+            return "Copied — Accessibility permission may need to be re-granted for this build."
+        }
+        return "Copied — Automatic Paste needs Accessibility permission."
+    }
 
     init(
         settings: SettingsManager,
@@ -66,10 +77,11 @@ final class PasteController {
 
     private func attemptDirectPaste(previousApp: NSRunningApplication?) async {
         // 1. Accessibility must be trusted. If not, fall back silently.
+        //    We re-check immediately before posting so a stale UI state
+        //    cannot cause a CGEvent to silently drop on the floor.
         guard accessibilityChecker() else {
-            panelController?.showConfirmation(
-                message: "Automatic paste needs Accessibility permission. Item copied instead."
-            )
+            let message = fallbackMessageProvider()
+            panelController?.showConfirmation(message: message)
             return
         }
 
@@ -78,6 +90,18 @@ final class PasteController {
         //    rather than the global hotkey.
         guard let app = previousApp, !app.isTerminated else {
             panelController?.showConfirmation(message: "Copied — press \u{2318}V to paste")
+            return
+        }
+
+        // 3. Re-check trust one more time right before we re-activate the
+        //    previous app. The first check above is correct, but a slow
+        //    activation could let the user toggle the permission off
+        //    between the read and the post. This is cheap (an AX call)
+        //    and removes a race window. If the user revoked trust, fall
+        //    back to copy-only with a clear message.
+        guard accessibilityChecker() else {
+            let message = fallbackMessageProvider()
+            panelController?.showConfirmation(message: message)
             return
         }
 

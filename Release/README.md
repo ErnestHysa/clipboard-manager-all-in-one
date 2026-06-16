@@ -33,6 +33,67 @@ macOS Gatekeeper will flag it if moved to another Mac.
 - Notarization is impossible without a Developer ID Application certificate.
 - These limitations are expected for local development. They are not bugs.
 
+## Accessibility permission after rebuild
+
+macOS Accessibility grants are tied to the app's identity (bundle id +
+on-disk path + code signature). After an unsigned or ad-hoc rebuild, macOS
+may treat the new build as a different binary and the old grant no longer
+applies. This is documented TCC behavior, not an app bug.
+
+### Local QA: stable install path
+
+For manual QA, run the app from a stable installed path so macOS sees the
+same bundle path between launches:
+
+```bash
+./Scripts/install-local-qa.sh
+open ~/Applications/ClipboardManagerAllInOne.app
+```
+
+The script builds the app, copies it to `~/Applications/ClipboardManagerAllInOne.app`,
+and prints the installed path, bundle id, and signing status. Pass
+`--system` to install to `/Applications` (requires sudo).
+
+### Local QA: stable signing
+
+If a real Apple Development or Developer ID Application certificate is
+available in your login keychain, re-sign the local QA install with it for
+the most stable Accessibility grants:
+
+```bash
+export LOCAL_CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"
+./Scripts/install-local-qa.sh
+open ~/Applications/ClipboardManagerAllInOne.app
+```
+
+This calls `codesign --force --deep --options runtime --timestamp=none
+--sign "$LOCAL_CODESIGN_IDENTITY" <app>`. Without a real certificate the
+script preserves the existing ad-hoc signature and prints a warning.
+
+### Recovery: stuck permission
+
+If the Accessibility grant gets stuck after a rebuild (the toggle in
+System Settings > Privacy & Security > Accessibility appears enabled, but
+the app still says "Permission Needed"), reset the grant with the
+public `tccutil` mechanism:
+
+```bash
+./Scripts/dev/reset-accessibility-permission.sh
+```
+
+This calls `tccutil reset Accessibility <bundle-id>` and prints next-step
+instructions. It does not edit the TCC database, does not use sqlite, and
+does not touch any system files. The same command is available in the
+app's Preferences → Paste section as the "Copy Troubleshooting Command"
+button.
+
+### Ununsigned builds do not retain Accessibility forever
+
+The local unsigned workflow is supported, but we do not promise that the
+Accessibility grant will survive every rebuild. Use `install-local-qa.sh`
+for stable manual QA, sign with a real certificate for even more stability,
+and run `reset-accessibility-permission.sh` to recover if TCC gets stuck.
+
 ## Developer ID release flow (signed + notarized)
 
 Prerequisites:

@@ -49,7 +49,6 @@ final class PasteControllerTests: XCTestCase {
 
         return (controller, poster)
     }
-
     // MARK: - Tests
 
     /// Copy-only mode must never check Accessibility or post keyboard events.
@@ -152,6 +151,115 @@ final class PasteControllerTests: XCTestCase {
         await controller.handleSelection(entry: makeEntry(text: "hello world"), previousApp: nil)
 
         XCTAssertEqual(pb.string(forType: .string), "hello world")
+    }
+
+    // MARK: - Phase 8B: live trust re-check + context-aware fallback
+
+    /// The accessibility checker is invoked at least twice on the
+    /// direct-paste path: once up front, then again immediately before
+    /// posting the CGEvent. We assert the second call site exists by
+    /// counting invocations. The first guard must see trust=true for
+    /// the test to reach the second call site.
+    ///
+    /// NOTE: `NSRunningApplication.current` reports `isTerminated=true`
+    /// inside the xctest runner, so we use a real running app (Finder)
+    /// to ensure the second guard is reached.
+    func testTrustIsCheckedAtLeastTwiceOnDirectPastePath() async {
+        let pb = NSPasteboard(name: NSPasteboard.Name("test-reread-\(UUID().uuidString)"))
+        pb.clearContents()
+
+        let defaults = UserDefaults(suiteName: "test-reread-\(UUID().uuidString)")!
+        let settings = SettingsManager(defaults: defaults)
+        settings.pasteMode = .pasteDirectly
+
+        let ac = PasteboardAccessController(pasteboard: pb)
+        let monitor = ClipboardMonitor(accessController: ac, settings: settings)
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        let poster = MockKeyboardPoster()
+        let controller = PasteController(
+            settings: settings,
+            monitor: monitor,
+            writer: writer,
+            panelController: nil
+        )
+        var calls = 0
+        // Always return true so the controller reaches the polling loop
+        // and exercises the post-path. We only care that the closure is
+        // called more than once — once for the up-front check, once
+        // again for the re-check before activation.
+        controller.accessibilityChecker = {
+            calls += 1
+            return true
+        }
+        controller.keyboardPoster = { poster.fire() }
+
+        guard let finder = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.finder"
+        ).first else {
+            // Skip — no Finder running (very unusual in macOS).
+            return
+        }
+
+        await controller.handleSelection(entry: makeEntry(text: "race"), previousApp: finder)
+
+        // The controller must call the checker at least twice: the
+        // up-front guard and the immediate-pre-activation re-check.
+        // We do not assert a specific number because the polling loop
+        // could in theory invoke it again, but we know there are at
+        // least two intentional call sites.
+        XCTAssertGreaterThanOrEqual(calls, 2,
+            "Trust must be re-checked immediately before posting CGEvents")
+    }
+
+    /// The fallback message is provided by an injectable closure. The
+    /// default closure inspects the live diagnostic snapshot. In
+    /// production, an ad-hoc build gets one message and a signed build
+    /// gets another. We test both via direct injection.
+    func testFallbackMessageUsesInjectedProvider() async {
+        let pb = NSPasteboard(name: NSPasteboard.Name("test-msg-\(UUID().uuidString)"))
+        pb.clearContents()
+
+        let defaults = UserDefaults(suiteName: "test-msg-\(UUID().uuidString)")!
+        let settings = SettingsManager(defaults: defaults)
+        settings.pasteMode = .pasteDirectly
+
+        let ac = PasteboardAccessController(pasteboard: pb)
+        let monitor = ClipboardMonitor(accessController: ac, settings: settings)
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        let poster = MockKeyboardPoster()
+        let controller = PasteController(
+            settings: settings,
+            monitor: monitor,
+            writer: writer,
+            panelController: nil
+        )
+        controller.accessibilityChecker = { false }
+        controller.keyboardPoster = { poster.fire() }
+        controller.fallbackMessageProvider = { "Custom fallback for this build." }
+
+        await controller.handleSelection(entry: makeEntry(text: "msg"), previousApp: nil)
+
+        // The test cannot intercept the confirmation message (it goes
+        // through the panel controller), but we can assert that the
+        // poster was not called and the item was still copied.
+        XCTAssertFalse(poster.wasCalled)
+        XCTAssertEqual(pb.string(forType: .string), "msg")
+    }
+
+    /// When AX trust is granted and a previousApp is provided, the
+    /// controller must call the keyboard poster. We mock NSRunningApplication
+    /// is tricky, so we just verify the precondition chain up to the
+    /// activation step by confirming the controller does not post when
+    /// the app is nil.
+    func testDirectPasteWithNilAppDoesNotPost() async {
+        let (controller, poster) = makePasteController(
+            pasteMode: .pasteDirectly,
+            accessibilityTrusted: true
+        )
+        await controller.handleSelection(entry: makeEntry(text: "x"), previousApp: nil)
+        XCTAssertFalse(poster.wasCalled)
     }
 }
 

@@ -25,6 +25,7 @@ Current test suites (177 tests):
 - `ClearAllDataTests` — excluded apps cleared, onboarding reset, paste mode reset to copyOnly, saved history cleared, session cleared, persistence across instances
 - `StorageWarningTests` — threshold default (1000), below/at/above threshold behavior, custom threshold, zero fallback, persistence
 - `QuickSwitcherRowActionTests` — action enum feedback messages, footer hint per mode + AX state, primary action label per mode + AX state, session-delete isolation
+- `AccessibilityPermissionStatusTests` (Phase 8B) — diagnostic snapshot fields, `tccutil` reset command, fallback message wording, signing-class labels
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -717,5 +718,116 @@ PasteController, or FloatingPanelController.hide().
 - [ ] Saved History window still shows saved items after a save from the Quick Switcher
 - [ ] No new dependencies
 - [ ] No new entitlements
-- [ ] `swift test` passes (177 tests)
+- [ ] `swift test` passes
 - [ ] `./Scripts/release/verify-release.sh` still passes
+
+---
+
+## Phase 8B Manual QA — Accessibility permission stability
+
+> **Regression:** Automatic Paste must not get stuck showing permission
+> missing after rebuild without clear recovery instructions. The
+> Preferences window now shows the live diagnostic snapshot (bundle id,
+> app path, signing class) and exposes a `tccutil reset` command the
+> user can copy. The menu bar shows a "Paste Mode: …" status line and
+> a "Refresh Accessibility Status" item.
+
+### Live status in Preferences
+
+- [ ] Open **Preferences → Paste**
+- [ ] Confirm the status block shows:
+      Mode, Accessibility (Granted / Permission Needed), Bundle ID, App path, Signing
+- [ ] With Automatic Paste on and Accessibility granted: status reads "Automatic Paste is available."
+- [ ] With Automatic Paste on and Accessibility not granted: status reads "Automatic Paste needs Accessibility permission." and the warning text mentions local build identity
+- [ ] With Copy Only: status reads "Automatic Paste is off — Accessibility is not required." and no warning is shown
+- [ ] Bundle ID line matches `com.local.clipboard-manager-all-in-one`
+- [ ] App path line is the path the user launched from
+- [ ] Signing line is one of "Developer ID", "Apple Development", "Ad-hoc", "Unknown"
+
+### Live refresh
+
+- [ ] Open System Settings → Privacy & Security → Accessibility, toggle the app off
+- [ ] Return to the app, click **Refresh Status** in the Paste section
+- [ ] Confirm the status block updates to "Permission Needed"
+- [ ] Toggle the app back on in System Settings
+- [ ] Click **Refresh Status** again
+- [ ] Confirm the status block updates to "Granted"
+- [ ] Alternatively: open Preferences, switch to another app, switch back — the window's `didBecomeKey` observer should refresh the status without an explicit click
+- [ ] Quit and relaunch the app — the snapshot re-reads on startup, no stale state
+
+### Stable local QA install
+
+- [ ] Run `./Scripts/install-local-qa.sh`
+- [ ] Confirm the script reports `Installed path: ~/Applications/ClipboardManagerAllInOne.app`, bundle id, and signing status
+- [ ] Open `~/Applications/ClipboardManagerAllInOne.app`
+- [ ] In Preferences, confirm App path reflects the new location
+- [ ] Enable Automatic Paste and grant Accessibility
+- [ ] Quit, reopen the same stable path
+- [ ] Confirm Automatic Paste still works (no re-prompt)
+
+### Rebuild behavior
+
+- [ ] Run `./Scripts/build-app.sh`
+- [ ] Re-run `./Scripts/install-local-qa.sh` (replaces the install)
+- [ ] Open the stable path
+- [ ] Confirm whether Accessibility persists:
+  - If it does — done, no further action
+  - If it does not — proceed to Reset recovery below
+- [ ] If the grant was lost, look at the new diagnostic block in Preferences:
+  - "Signing: Ad-hoc" → expected on local unsigned builds
+  - "Signing: Developer ID / Apple Development" → unexpected, file an issue
+
+### Reset recovery
+
+- [ ] Run `./Scripts/dev/reset-accessibility-permission.sh --help` and confirm the help text matches the bundle id
+- [ ] Run `./Scripts/dev/reset-accessibility-permission.sh` — confirm it prints the command it ran and next steps
+- [ ] Quit the app
+- [ ] Open `~/Applications/ClipboardManagerAllInOne.app`
+- [ ] Enable Automatic Paste in Preferences
+- [ ] Grant Accessibility in System Settings
+- [ ] Confirm Automatic Paste now works
+- [ ] If macOS requires a relaunch, quit and reopen — confirm Automatic Paste still works
+
+### Optional development signing
+
+- [ ] With an Apple Development or Developer ID Application certificate available in the login keychain, run:
+      ```
+      export LOCAL_CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)"
+      ./Scripts/install-local-qa.sh
+      ```
+- [ ] Confirm the script reports `Signing: Apple Development` (or `Developer ID Application`)
+- [ ] Open the installed app
+- [ ] Grant Accessibility
+- [ ] Rebuild, reinstall, reopen — confirm the grant persists across at least one rebuild
+- [ ] If the cert is not present, the script should print a warning and continue with the existing ad-hoc signature
+
+### Menu bar
+
+- [ ] With Automatic Paste on and Accessibility not granted: menu shows "Paste Mode: Automatic Paste — Permission Needed"
+- [ ] With Automatic Paste on and Accessibility granted: menu shows "Paste Mode: Automatic Paste"
+- [ ] With Copy Only: menu shows "Paste Mode: Copy Only" and no Refresh item
+- [ ] With Automatic Paste on: menu shows "Refresh Accessibility Status" — clicking it re-reads live trust and updates the status
+
+### Fallback message
+
+- [ ] With Automatic Paste on, Accessibility missing, build is ad-hoc:
+      selecting an item shows "Copied — Accessibility permission may need to be re-granted for this build."
+- [ ] With Automatic Paste on, Accessibility missing, build is signed:
+      selecting an item shows "Copied — Automatic Paste needs Accessibility permission."
+- [ ] No modal alert is shown during the paste flow
+
+### Regression (Phase 8B)
+
+- [ ] Copy Only still works without Accessibility
+- [ ] Automatic Paste falls back to copy-only when AX is missing
+- [ ] Automatic Paste actually pastes when AX is granted
+- [ ] Quick Switcher star click still does not paste
+- [ ] Saved History still saves, lists, searches, and clears correctly
+- [ ] Clear All Data still works
+- [ ] Launch at Login still toggles
+- [ ] App exclusions still skip capture
+- [ ] Onboarding still gates capture
+- [ ] `swift test` passes
+- [ ] `./Scripts/release/verify-release.sh` still passes
+- [ ] `./Scripts/install-local-qa.sh` runs end-to-end and prints a stable path
+- [ ] `./Scripts/dev/reset-accessibility-permission.sh` runs end-to-end and prints next steps

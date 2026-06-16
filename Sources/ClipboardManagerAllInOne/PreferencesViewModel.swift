@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ServiceManagement
 
@@ -22,6 +23,7 @@ final class PreferencesViewModel: ObservableObject {
     @Published var launchAtLoginEnabled: Bool
     @Published var launchAtLoginError: String?
     @Published var axTrusted: Bool
+    @Published var axDiagnostic: AccessibilityDiagnosticSnapshot
     @Published var savedCount: Int
     @Published var savedStorageSize: String
     @Published var savedHistoryAvailable: Bool
@@ -52,6 +54,7 @@ final class PreferencesViewModel: ObservableObject {
     private let settings: SettingsManager
     private let savedStore: SavedHistoryStore
     private let axTrustedProvider: () -> Bool
+    private let axDiagnosticProvider: () -> AccessibilityDiagnosticSnapshot
     private let loginItemEnabledProvider: () -> Bool
     private let loginItemSetter: (Bool) throws -> Void
     private let storageStatusProvider: () -> StorageStatus
@@ -63,6 +66,7 @@ final class PreferencesViewModel: ObservableObject {
         savedStore: SavedHistoryStore,
         sessionItemCount: Int = 0,
         axTrustedProvider: @escaping () -> Bool = { AccessibilityPermissionController.isTrusted() },
+        axDiagnosticProvider: @escaping () -> AccessibilityDiagnosticSnapshot = { AccessibilityPermissionController.diagnosticSnapshot() },
         loginItemEnabledProvider: @escaping () -> Bool = { LoginItemManager.isEnabled },
         loginItemSetter: @escaping (Bool) throws -> Void = { try LoginItemManager.setEnabled($0) },
         storageStatusProvider: @escaping () -> StorageStatus = { StorageInspector.currentStatus() }
@@ -70,6 +74,7 @@ final class PreferencesViewModel: ObservableObject {
         self.settings = settings
         self.savedStore = savedStore
         self.axTrustedProvider = axTrustedProvider
+        self.axDiagnosticProvider = axDiagnosticProvider
         self.loginItemEnabledProvider = loginItemEnabledProvider
         self.loginItemSetter = loginItemSetter
         self.storageStatusProvider = storageStatusProvider
@@ -78,6 +83,7 @@ final class PreferencesViewModel: ObservableObject {
         self.pasteMode = settings.pasteMode
         self.launchAtLoginEnabled = loginItemEnabledProvider()
         self.axTrusted = axTrustedProvider()
+        self.axDiagnostic = axDiagnosticProvider()
         self.savedCount = savedStore.savedCount
         self.savedHistoryAvailable = savedStore.isAvailable
         self.sessionHistoryLimit = settings.sessionHistoryLimit
@@ -91,13 +97,15 @@ final class PreferencesViewModel: ObservableObject {
 
     // MARK: - Refresh
 
-    /// Re-read all live state. Called when the window opens and after any
-    /// destructive action completes (so counts update immediately).
+    /// Re-read all live state. Called when the window opens, when the window
+    /// becomes active, after destructive actions, and after explicit refresh
+    /// requests. Trust is read live — no value is cached across calls.
     func refresh(sessionItemCount: Int? = nil) {
         isCapturing = !settings.isPaused
         pasteMode = settings.pasteMode
         launchAtLoginEnabled = loginItemEnabledProvider()
         axTrusted = axTrustedProvider()
+        axDiagnostic = axDiagnosticProvider()
         savedCount = savedStore.savedCount
         savedHistoryAvailable = savedStore.isAvailable
         sessionHistoryLimit = settings.sessionHistoryLimit
@@ -139,13 +147,16 @@ final class PreferencesViewModel: ObservableObject {
     func selectPasteMode(_ mode: PasteMode) {
         settings.pasteMode = mode
         pasteMode = mode
-        // Re-check AX so the UI updates immediately.
+        // Re-check AX live so the UI updates immediately. The diagnostic
+        // snapshot is refreshed in the same step so the status block,
+        // signing label, and ad-hoc copy are all consistent.
         axTrusted = axTrustedProvider()
+        axDiagnostic = axDiagnosticProvider()
 
         // Request the AX prompt ONLY when the user explicitly switches to
         // Automatic Paste. Never on app launch, never just from opening Prefs.
         if mode == .pasteDirectly, !axTrusted {
-            AccessibilityPermissionController.requestPromptIfNeeded()
+            AccessibilityPermissionController.requestPrompt()
         }
         onPasteModeChanged?(mode)
     }
@@ -207,5 +218,81 @@ final class PreferencesViewModel: ObservableObject {
     /// Storage size label, or "unavailable".
     var savedStorageLabel: String {
         savedHistoryAvailable ? savedStorageSize : "Unavailable"
+    }
+
+    // MARK: - Accessibility diagnostic (Phase 8B)
+
+    /// Short, human-readable status line for the Automatic Paste section.
+    var accessibilityStatusLine: String {
+        if pasteMode == .copyOnly {
+            return "Automatic Paste is off — Accessibility is not required."
+        }
+        return axTrusted
+            ? "Automatic Paste is available."
+            : "Automatic Paste needs Accessibility permission."
+    }
+
+    /// Long-form warning shown only when the user has enabled Automatic Paste
+    /// but the process is not trusted. Mentions the most common local-dev
+    /// failure modes so the user knows where to look.
+    var accessibilityWarningText: String {
+        guard pasteMode == .pasteDirectly, !axTrusted else { return "" }
+        var lines: [String] = []
+        lines.append("If Accessibility is enabled in System Settings but this still appears, macOS may be treating this build as a different app.")
+        if axDiagnostic.isAdHocSigned {
+            lines.append("This build is ad-hoc signed. Local unsigned or ad-hoc builds are more likely to lose the grant after a rebuild. Run the app from a stable path (~/Applications/ClipboardManagerAllInOne.app) or sign it with an Apple Development or Developer ID certificate.")
+        } else if !axDiagnostic.isDeveloperIDSigned && !axDiagnostic.isAppleDevelopmentSigned {
+            lines.append("This build is not signed with a Developer ID or Apple Development certificate, so the Accessibility grant may not survive a rebuild.")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    /// Single-line signing label for the status block.
+    var signingLabel: String {
+        axDiagnostic.signingClassLabel
+    }
+
+    /// One-liner trust explanation used by the fallback message in
+    /// PasteController. The full list lives in PasteController; this is
+    /// the model-side helper for tests and views.
+    var fallbackMessageForUntrustedDirectPaste: String {
+        axDiagnostic.isAdHocSigned
+            ? "Copied — Accessibility permission may need to be re-granted for this build."
+            : "Copied — Automatic Paste needs Accessibility permission."
+    }
+
+    /// The exact `tccutil reset` command for this app's bundle id.
+    /// Surfaced as a button so the user can copy it to the clipboard.
+    var tccutilResetCommand: String {
+        AccessibilityPermissionController.tccutilResetCommand()
+    }
+
+    /// Copy the `tccutil reset` command to the system pasteboard so the
+    /// user can paste it into Terminal. We do not run it ourselves — the
+    /// reset is destructive and should be a deliberate user action.
+    func copyTroubleshootingCommand() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(tccutilResetCommand, forType: .string)
+    }
+
+    /// Re-read live Accessibility state and update the published fields.
+    /// Same effect as `refresh()` for AX only — exposed as a separate
+    /// method so the "Refresh Status" button reads as a single intent.
+    func refreshAccessibilityStatus() {
+        axTrusted = axTrustedProvider()
+        axDiagnostic = axDiagnosticProvider()
+    }
+
+    /// Re-trigger the macOS Accessibility prompt. Safe to call when the
+    /// user clicks "Request Permission Again".
+    func requestAccessibilityPrompt() {
+        AccessibilityPermissionController.requestPrompt()
+        // Trust is read async by macOS — refresh after a short delay so
+        // the UI can pick up the new state once the user grants (or
+        // dismisses) the prompt.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refreshAccessibilityStatus()
+        }
     }
 }
