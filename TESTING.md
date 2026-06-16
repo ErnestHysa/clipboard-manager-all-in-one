@@ -506,6 +506,55 @@ Note: This is listed as a manual/edge-case TODO because reliably corrupting the 
 
 ---
 
+## Phase 11A Alpha QA Workflow
+
+> **Phase 11A** executes the signed alpha QA template and prepares the app for external alpha testing. No new features or capture types.
+
+### QA results and resources
+
+- **QA Results:** [QA/Results-Phase-11A-Alpha-0.1.0.md](QA/Results-Phase-11A-Alpha-0.1.0.md) — 20/22 sections PASS, 0 FAIL, signing/notarization BLOCKED
+- **Tester Instructions:** [Release/Alpha-0.1.0-Tester-Instructions.md](Release/Alpha-0.1.0-Tester-Instructions.md) — install, first launch, usage, troubleshooting, known limitations, uninstall
+- **Release Notes:** [Release/Alpha-0.1.0-Release-Notes.md](Release/Alpha-0.1.0-Release-Notes.md) — version/build/commit, feature summary, QA status, known limitations
+
+### Local release rehearsal
+
+```bash
+./Scripts/release/build-release.sh
+./Scripts/release/make-dmg.sh
+./Scripts/release/verify-release.sh
+./Scripts/install-local-qa.sh
+```
+
+All scripts should succeed. The DMG is ad-hoc signed and works on the build machine.
+
+### Release-blocker triage criteria
+
+| Priority | Criteria |
+|---|---|
+| **P0** | App cannot launch, app crashes, clipboard capture broken, Quick Switcher unusable, Copy Only broken, Clear All Data broken, signed/notarized app cannot pass basic launch, Accessibility flow impossible to recover |
+| **P1** | Automatic Paste unreliable after permission grant, Launch at Login broken in signed build, shortcut customization breaks global hotkey, saved history corruption, file/HTML/RTF pasteback breaks plain-text fallback, uninstall/reset instructions wrong |
+| **P2 (defer)** | Visual polish, minor wording issues, target-app-specific formatting differences, Finder pasteback limitations (documented), unsupported app quirks, image/PDF/blob requests |
+
+Only P0/P1 issues should be fixed in Phase 11A. P2 issues are documented as known limitations.
+
+### Second Mac / clean user QA
+
+For the most realistic alpha testing:
+
+1. Test on a **second Mac** (different Apple ID, no prior app installation)
+2. Or create a **clean macOS user account** on the same Mac
+3. Or use a **fresh macOS VM** if available
+
+Focus areas:
+- First launch and onboarding
+- Gatekeeper behavior (right-click > Open for ad-hoc builds)
+- Accessibility permission grant flow
+- Launch at Login from a clean state
+- Saved history path creation (fresh Application Support directory)
+- Uninstall/reset instructions verification
+
+If second-Mac QA is not available, record as **BLOCKED** in the QA results.
+
 ## Phase 11 Signed Alpha — Release Script Verification
 
 > **Phase 11** hardens the signed alpha distribution flow. All scripts that

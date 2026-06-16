@@ -292,6 +292,80 @@ Release/
   notary-logs/           ← notarytool output logs (generated, ignored)
 ```
 
+## Phase 11A Alpha QA Workflow
+
+Phase 11A runs the app through a realistic alpha QA and release-candidate flow.
+
+### Quick QA workflow
+
+```bash
+# 1. Startup checks
+swift test
+./Scripts/build-app.sh
+./Scripts/release/build-release.sh
+./Scripts/release/make-dmg.sh
+./Scripts/release/verify-release.sh
+./Scripts/install-local-qa.sh
+
+# 2. Credential check (exits cleanly if missing)
+./Scripts/release/sign-app.sh || true
+./Scripts/release/notarize-dmg.sh Release/*.dmg || true
+./Scripts/release/create-signed-release.sh || true
+
+# 3. Record results in QA/Results-Phase-11A-Alpha-0.1.0.md
+#    See QA/Manual-QA-Phase-11-Signed-Alpha.md for the test template
+```
+
+### How to create alpha release notes
+
+```bash
+# Version and build info
+./Scripts/release/version-info.sh
+
+# DMG checksum
+shasum -a 256 Release/ClipboardManagerAllInOne-*.dmg
+
+# Record version, build, commit, DMG checksum in:
+#   Release/Alpha-0.1.0-Release-Notes.md
+```
+
+### How to record QA results
+
+Copy `QA/Manual-QA-Phase-11-Signed-Alpha.md` to `QA/Results-Phase-11A-Alpha-0.1.0.md` and fill:
+
+- Tester info (name, date, macOS version, Mac model, architecture)
+- App version, build number, git commit
+- DMG checksum
+- Signed/notarized status
+- Each test section with PASS / FAIL / BLOCKED / N/A
+- Overall summary
+- P0/P1/P2 bug classification
+
+### How to verify DMG checksum
+
+```bash
+# Generate checksum
+shasum -a 256 Release/ClipboardManagerAllInOne-<version>-<build>.dmg
+
+# Verify against companion file
+shasum -c Release/ClipboardManagerAllInOne-<version>-<build>.dmg.sha256
+```
+
+### PASS / FAIL / BLOCKED classification
+
+| Status | Meaning |
+|---|---|
+| **PASS** | Test executed, expected behavior observed |
+| **FAIL** | Test executed, unexpected behavior observed |
+| **BLOCKED** | Test cannot be executed due to missing prerequisites (credentials, hardware, etc.) |
+| **N/A** | Test not applicable to current configuration (e.g., upgrade test on first release) |
+
+### QA results location
+
+- **QA Results:** `QA/Results-Phase-11A-Alpha-0.1.0.md`
+- **Tester Instructions:** `Release/Alpha-0.1.0-Tester-Instructions.md`
+- **Release Notes:** `Release/Alpha-0.1.0-Release-Notes.md`
+
 ## Credential-gated behavior
 
 All signing and notarization scripts are credential-gated:

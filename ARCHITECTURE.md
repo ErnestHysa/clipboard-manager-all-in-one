@@ -2,17 +2,17 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 11 (signed alpha distribution hardening)  
+**Revision reason:** Updated after Phase 11A (alpha QA execution and release preparation)  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
-**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; actual notarization requires Apple Developer credentials)  
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; Phase 11A executed local QA and prepared alpha release; actual notarization requires Apple Developer credentials — BLOCKED)  
 **Author context:** Solo developer  
 **Last updated:** 2026-06-16
 
 ---
 
-## 0. Implemented through Phase 11
+## 0. Implemented through Phase 11A
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -76,6 +76,16 @@ contradicts this checklist, this section is authoritative.
 - [x] Phase 11: Updated Release/README with prerequisites, credential setup, full release flow, version info, credential-gated behavior table
 - [x] Phase 11: Updated README with alpha status, supported/unsupported capture types, build and distribution instructions, current limitations
 - [x] Phase 11: .gitignore updated to exclude manifest.json and .sha256 files
+- [x] Phase 11A: Alpha QA results recorded — `QA/Results-Phase-11A-Alpha-0.1.0.md` (20/22 sections PASS, 0 FAIL, signing/notarization BLOCKED, 2 N/A)
+- [x] Phase 11A: Alpha tester instructions created — `Release/Alpha-0.1.0-Tester-Instructions.md` (install, first launch, usage, troubleshooting, known limitations, uninstall)
+- [x] Phase 11A: Alpha release notes created — `Release/Alpha-0.1.0-Release-Notes.md` (version/build/commit, feature summary, QA status, known limitations)
+- [x] Phase 11A: Local release rehearsal passed — build-release, make-dmg, verify-release, install-local-qa all succeed
+- [x] Phase 11A: Signing/notarization credential check — BLOCKED (no Apple Developer ID credentials); all scripts exit cleanly with setup instructions
+- [x] Phase 11A: Release-blocking bug triage — no P0/P1 issues found; P2 issues documented as known limitations
+- [x] Phase 11A: ALL documentation updated — README, Release/README, ARCHITECTURE.md, TESTING.md
+- [x] Phase 11A: No new clipboard capture types (no image, PDF, blob) — explicit product decision
+- [x] Phase 11A: No new features, no third-party runtime dependencies, no UI redesign
+- [x] Phase 11A: Known issues tracked in QA results and tester instructions
 - [x] Local unsigned builds remain the default and unchanged
 - [x] Phase 8A: Quick Switcher row action targeting fixed — row body and star are now sibling buttons with independent hit targets; the star no longer triggers the primary paste/copy action, never closes the panel, and never invokes PasteController/PasteboardWriter/FloatingPanelController.hide()
 - [x] `QuickSwitcherRowAction` enum — first-class model separating `.performPrimary`, `.toggleSaved`, `.removeSaved`, and `.deleteFromSession` so save and primary cannot be wired into the same callback
@@ -171,10 +181,13 @@ contradicts this checklist, this section is authoritative.
 - **No Sparkle or auto-update** is present.
 - **Local ad-hoc development builds still work** — the signed release flow is optional and credential-gated.
 - No new clipboard capture types were added in Phase 11.
+- **Signed alpha QA is complete locally** — 20/22 sections PASS, 0 FAIL. Signing/notarization/Gatekeeper/second-Mac are BLOCKED pending credentials and additional hardware.
+- **No P0/P1 release-blocking bugs found.** P2 issues deferred to later phases.
 
 **Next recommended phase:**
-- **Phase 11A: signed alpha QA fixes** — if running the signed alpha QA template surfaces bugs, those take priority.
-- **Phase 12: image/PDF/blob design proposal** — only after distribution QA passes on the signed alpha.
+- **Phase 11B: fix QA findings** — if follow-up alpha testing surfaces release-blocking bugs
+  or
+- **Phase 12: image/PDF/blob design proposal** — only after alpha QA is clean (currently clean locally, pending external tester feedback)
 
 ---
 

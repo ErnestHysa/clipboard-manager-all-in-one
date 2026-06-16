@@ -2,7 +2,9 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha-ready feature set, signed distribution prep (Phase 11). All capture types (plain text, URL, file reference, rich text, HTML) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. 488 tests pass.
+**Current app status:** Alpha candidate (Phase 11A). All capture types (plain text, URL, file reference, rich text, HTML) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available. 488 tests pass.
+
+**Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
 ## What This App Does
 
@@ -345,6 +347,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 10: Rich text and HTML capture — RTF/HTML read from pasteboard, safe plain-text extraction via FormattedTextExtractor, capture priority extended (RTF beats HTML, both beat plain text URL), 1 MB safety cap, formatted hash includes RTF/HTML data for deduplication, pasteback preserves formatting, saved history stores RTF/HTML data, doc.richtext icon for formatted entries, "Rich Text" / "HTML" subtitles, updated privacy copy
 - [x] Phase 10A: Rich text and HTML QA hardening — PasteboardDiagnostics extended with RTF/HTML fields (hasRTF, hasHTML, rtfByteCount, htmlByteCount, plainStringByteCount, firstItemTypeOrder, captureCandidate); FormattedTextExtractor enhanced to strip iframe/object/embed tags; ClipboardCapturePlanner adds browser URL heuristic (minimal HTML/RTF wrappers of plain URLs classified as URL); pasteback fallback verified; saved history hardened for formatted entries; privacy verification for no image/PDF/blob representations; 80 new tests; total 488 tests passing
 - [x] Phase 11: Signed alpha distribution hardening — version/build-number management (version-info.sh, CFBundleVersion auto-set from git commit count), release manifest generation (manifest.example.json), signing script post-sign audit (get-task-allow, network entitlements, hardened runtime, signature authority, secure timestamp checks), DMG script hardening (SHA-256 checksum, build-number versioned filename, signed app detection warning), notarization script result checking with log instructions, staple-and-verify trap cleanup and pass/fail summary, end-to-end create-signed-release.sh with credential gating (ALLOW_UNNOTARIZED_ALPHA), verify-release.sh --app/--dmg support with strict mode, DMG verification with trap-mounted app checks, signed alpha QA template (22 test sections), uninstall/reset docs, updated Release/README with credential setup guide, updated ARCHITECTURE.md and TESTING.md
+- [x] Phase 11A: Alpha QA execution and release preparation — QA results documented in `QA/Results-Phase-11A-Alpha-0.1.0.md` (20/22 sections PASS, 0 FAIL, signing/notarization BLOCKED), alpha tester instructions in `Release/Alpha-0.1.0-Tester-Instructions.md`, alpha release notes in `Release/Alpha-0.1.0-Release-Notes.md`, no P0/P1 release-blocking bugs found, P2 issues documented, signing/notarization confirmed BLOCKED pending Apple Developer credentials, local release rehearsal passes, README/Release README/ARCHITECTURE/TESTING updated for Phase 11A
 
 ## Shortcut Customization
 
@@ -432,4 +435,12 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 - Naked domains (without http://) remain plain text
 - No Mac App Store build
 - No sandboxing (the app is not sandboxed — it needs direct pasteboard, Carbon hotkey, and CGEvent access)
-- Actual notarization requires Apple Developer credentials — scripts exit cleanly with instructions when credentials are missing
+- Actual notarization requires Apple Developer credentials — BLOCKED as of Phase 11A
+- Signed Gatekeeper verification is BLOCKED pending credentials
+- Second Mac / clean user QA is BLOCKED pending additional hardware
+
+### Alpha Tester Resources
+
+- **QA Results:** [QA/Results-Phase-11A-Alpha-0.1.0.md](QA/Results-Phase-11A-Alpha-0.1.0.md)
+- **Tester Instructions:** [Release/Alpha-0.1.0-Tester-Instructions.md](Release/Alpha-0.1.0-Tester-Instructions.md)
+- **Release Notes:** [Release/Alpha-0.1.0-Release-Notes.md](Release/Alpha-0.1.0-Release-Notes.md)
