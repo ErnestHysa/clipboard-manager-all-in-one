@@ -24,6 +24,21 @@ struct PasteboardDiagnosticSnapshot {
     let hasRTF: Bool
     /// Whether HTML data is available on any item.
     let hasHTML: Bool
+    /// Whether known image data (TIFF/PNG/JPEG) is available on any item.
+    /// Phase 13A: added for image QA diagnostics.
+    let hasImage: Bool
+    /// Array of image UTI strings available across all items.
+    /// Phase 13A: added for image QA diagnostics.
+    let imageTypes: [String]
+    /// Byte count of each image type on the first item, keyed by UTI.
+    /// Phase 13A: added for image QA diagnostics.
+    let imageByteCountByType: [String: Int]
+    /// The chosen image type that would be read (first priority: TIFF > PNG > JPEG).
+    /// Phase 13A: added for image QA diagnostics.
+    let chosenImageType: String?
+    /// Whether the chosen image is within the session size cap.
+    /// Phase 13A: added for image QA diagnostics.
+    let imageWithinSessionCap: Bool
     /// Byte count of RTF data on the first item, if available.
     let rtfByteCount: Int?
     /// Byte count of HTML data on the first item, if available.
@@ -33,6 +48,9 @@ struct PasteboardDiagnosticSnapshot {
     /// The type order of the first pasteboard item (the order in which
     /// NSPasteboard reports types — highest-fidelity first).
     let firstItemTypeOrder: [String]
+    /// The first image type in priority order from the pasteboard type list.
+    /// Phase 13A: shows which image type appears first (highest fidelity).
+    let firstItemImageTypeOrder: [String]
     /// A short preview of the plain text content, if available.
     /// Truncated to avoid reading large amounts of text.
     let stringPreview: String?
@@ -51,6 +69,20 @@ struct PasteboardDiagnosticSnapshot {
         lines.append("hasFileURL: \(hasFileURL)")
         lines.append("hasRTF: \(hasRTF)")
         lines.append("hasHTML: \(hasHTML)")
+        lines.append("hasImage: \(hasImage)")
+        if !imageTypes.isEmpty {
+            lines.append("imageTypes: \(imageTypes.joined(separator: ", "))")
+        }
+        if !imageByteCountByType.isEmpty {
+            lines.append("imageByteCountByType:")
+            for (uti, count) in imageByteCountByType.sorted(by: { $0.key < $1.key }) {
+                lines.append("  \(uti): \(ImageCaptureLimits.formatBytes(count))")
+            }
+        }
+        if let chosen = chosenImageType {
+            lines.append("chosenImageType: \(chosen)")
+        }
+        lines.append("imageWithinSessionCap: \(imageWithinSessionCap)")
         if let rtf = rtfByteCount {
             lines.append("rtfByteCount: \(rtf)")
         }
@@ -62,6 +94,9 @@ struct PasteboardDiagnosticSnapshot {
         }
         if !firstItemTypeOrder.isEmpty {
             lines.append("firstItemTypeOrder: \(firstItemTypeOrder.joined(separator: ", "))")
+        }
+        if !firstItemImageTypeOrder.isEmpty {
+            lines.append("firstItemImageTypeOrder: \(firstItemImageTypeOrder.joined(separator: ", "))")
         }
         if let candidate = captureCandidate {
             lines.append("captureCandidate: \(candidate)")
@@ -118,11 +153,47 @@ enum PasteboardDiagnostics {
         let hasHTML = allTypes.contains(NSPasteboard.PasteboardType.html.rawValue)
             || allTypes.contains("public.html")
 
+        // Phase 13A: image detection
+        let knownImageUTIs = ["public.tiff", "public.png", "public.jpeg", "public.jpg"]
+        let hasImage = allTypes.contains(where: { knownImageUTIs.contains($0) })
+        let imageTypes: [String] = allTypes.filter { knownImageUTIs.contains($0) }
+
         // First item type order (preserves NSPasteboard fidelity ordering)
         let firstItemTypeOrder: [String] = items.first?.types.map { $0.rawValue } ?? []
+        // Image types in first-item priority order
+        let firstItemImageTypeOrder: [String] = firstItemTypeOrder.filter { knownImageUTIs.contains($0) }
 
         // Byte counts from first item only (avoid reading all items)
         let firstItem = items.first
+
+        // Phase 13A: image byte counts and chosen type
+        let imageByteCountByType: [String: Int] = {
+            guard hasImage, let item = firstItem else { return [:] }
+            var dict: [String: Int] = [:]
+            for uti in imageTypes {
+                let pbType = NSPasteboard.PasteboardType(rawValue: uti)
+                if let data = item.data(forType: pbType), !data.isEmpty {
+                    dict[uti] = data.count
+                }
+            }
+            return dict
+        }()
+
+        let chosenImageType: String? = {
+            guard hasImage else { return nil }
+            // Priority order: TIFF > PNG > JPEG
+            for uti in ["public.tiff", "public.png", "public.jpeg", "public.jpg"] {
+                if imageTypes.contains(uti) { return uti }
+            }
+            return nil
+        }()
+
+        let imageWithinSessionCap: Bool = {
+            guard let chosen = chosenImageType,
+                  let byteCount = imageByteCountByType[chosen] else { return false }
+            return byteCount <= ImageCaptureLimits.maxSessionImageBytes
+        }()
+
         let rtfByteCount: Int? = {
             guard hasRTF, let item = firstItem else { return nil }
             let rtfData = item.data(forType: .rtf)
@@ -201,10 +272,16 @@ enum PasteboardDiagnostics {
             hasFileURL: hasFileURL,
             hasRTF: hasRTF,
             hasHTML: hasHTML,
+            hasImage: hasImage,
+            imageTypes: imageTypes,
+            imageByteCountByType: imageByteCountByType,
+            chosenImageType: chosenImageType,
+            imageWithinSessionCap: imageWithinSessionCap,
             rtfByteCount: rtfByteCount,
             htmlByteCount: htmlByteCount,
             plainStringByteCount: plainStringByteCount,
             firstItemTypeOrder: firstItemTypeOrder,
+            firstItemImageTypeOrder: firstItemImageTypeOrder,
             stringPreview: stringPreview,
             captureCandidate: captureCandidate
         )

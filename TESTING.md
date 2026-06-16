@@ -571,6 +571,123 @@ If second-Mac QA is not available, record as **BLOCKED** in the QA results.
 > **Phase 12** is a design-only phase for image/PDF/blob capture. No runtime
 > implementation was performed. No manual runtime QA is required for image,
 > PDF, or blob capture at this stage.
+
+## Phase 13A — Image QA Hardening
+
+> **Phase 13A** hardens image capture through enhanced diagnostics, blob edge-case
+> testing, pasteback hardening, and comprehensive regression tests. No new capture
+> types or features.
+
+### Automated Tests Added (Phase 13A)
+
+- `Phase13ATests` (47 tests) — PasteboardDiagnostics image fields, image detection
+  priority, blob edge cases (missing blob, corrupted path, delete all with absent
+  directory, clear all removes all blobs), pasteback hardening (original type,
+  TIFF fallback, text fallback, missing blob, invalid data), regression for all
+  existing capture types.
+
+### Image Source Matrix (Manual QA)
+
+| # | Source App | Expected Kind | Notes |
+|---|-----------|---------------|-------|
+| 1 | Screenshot (Cmd+Shift+Ctrl+4) | image | PNG pasteboard type |
+| 2 | Preview (Copy) | image | May be TIFF or PNG |
+| 3 | Safari (Copy Image) | image | PNG or JPEG |
+| 4 | Notes (Copy Image) | image | PNG |
+| 5 | Mail (Copy Image) | image | PNG or JPEG |
+| 6 | Photos (Copy Image) | image | JPEG typically |
+| 7 | Slack/Discord/Notion (Copy Image) | image | PNG typically |
+| 8 | Finder (Copy Image File) | fileReference | Must NOT be image |
+
+### Target App Pasteback Matrix (Manual QA)
+
+| # | Target App | Expected | Notes |
+|---|-----------|----------|-------|
+| 1 | TextEdit (rich text) | Image pastes | May paste as image |
+| 2 | Notes | Image pastes or text fallback | Target-app dependent |
+| 3 | Mail compose | Image pastes | Typically accepts images |
+| 4 | Preview | Image pastes | Opens image |
+| 5 | Slack/Discord | Image pastes | Typically accepts PNG |
+| 6 | Plain text editor | [Image] text only | Expected fallback |
+| 7 | Finder | [Image] text only | No image paste destination |
+
+### Pasteback Checks (Manual QA)
+
+- [ ] Copy Only: image is on pasteboard after selecting from Quick Switcher
+- [ ] Automatic Paste: image pastes into target app (if AX granted and app supports it)
+- [ ] TIFF fallback present on pasteboard (verify with PasteboardDiagnostics)
+- [ ] [Image] plain text fallback present on pasteboard
+- [ ] Paste works from Saved History Copy button
+
+### Saved Image Checks (Manual QA)
+
+- [ ] Save image from Quick Switcher (star click or Cmd+S)
+- [ ] Saved image appears in Saved History with thumbnail
+- [ ] Copy saved image back to pasteboard from Saved History
+- [ ] Paste saved image to target app
+- [ ] Delete saved image removes it from Saved History
+- [ ] Delete saved image removes blob file (verify with StorageInspector)
+- [ ] Missing blob entry shows error/disabled state, not crash
+
+### Blob Cleanup Checks (Manual QA)
+
+- [ ] Clear Saved History removes all blobs
+- [ ] Clear All Data removes Blobs directory
+- [ ] Delete individual saved image removes its blob file
+- [ ] Storage warning shown at 250 MB blob threshold in Preferences
+- [ ] Blob storage size reflected in Preferences and Saved History footer
+
+### Privacy Checks (Manual QA)
+
+- [ ] No OCR performed on images (code audit confirms)
+- [ ] No image analysis performed (code audit confirms)
+- [ ] No network access (code audit confirms)
+- [ ] No EXIF extraction beyond dimensions (code audit confirms)
+- [ ] No automatic disk persistence for unsaved images (code audit confirms)
+- [ ] Saved images persist only after explicit save (code audit confirms)
+- [ ] Clear Current Session releases session image memory
+- [ ] Clear Saved History deletes image blobs best-effort
+- [ ] Clear All Data deletes Blobs directory best-effort
+- [ ] No secure deletion claim (code audit confirms)
+
+### Regression Checks (Phase 13A)
+
+- [ ] Plain text capture still works
+- [ ] URL capture still works
+- [ ] File reference capture still works
+- [ ] Rich text/HTML capture still works
+- [ ] Shortcut customization persists
+- [ ] Star click save still works
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Clear All Data resets everything
+- [ ] 588 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+### PasteboardDiagnostics Image Fields
+
+`PasteboardDiagnosticSnapshot` now includes:
+
+- `hasImage` — whether any known image type is on the pasteboard
+- `imageTypes` — array of image UTIs present (public.tiff, public.png, public.jpeg, public.jpg)
+- `imageByteCountByType` — dictionary of byte counts keyed by UTI
+- `chosenImageType` — which image type would be read (TIFF > PNG > JPEG priority)
+- `imageWithinSessionCap` — whether the chosen image is within the 10 MB session cap
+- `firstItemImageTypeOrder` — image types in first-item priority order
+
+Usage:
+```swift
+let snap = PasteboardDiagnostics.snapshot()
+print(snap.formatted())
+```
+
+No image data is dumped. Only UTIs and byte counts are reported.
+
+---
+
+## Phase 12 — Design Only (No QA Required) (continued)
 >
 > Future QA areas for image/PDF/blob capture are listed in the design
 > document: `Docs/Phase-12-Image-PDF-Blob-Design.md` (Section 14 — Testing

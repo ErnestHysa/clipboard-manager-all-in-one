@@ -678,10 +678,16 @@ final class PasteboardDiagnosticsTests: XCTestCase {
             hasFileURL: false,
             hasRTF: false,
             hasHTML: false,
+            hasImage: false,
+            imageTypes: [],
+            imageByteCountByType: [:],
+            chosenImageType: nil,
+            imageWithinSessionCap: false,
             rtfByteCount: nil,
             htmlByteCount: nil,
             plainStringByteCount: 10,
             firstItemTypeOrder: ["public.utf8-plain-text"],
+            firstItemImageTypeOrder: [],
             stringPreview: "hello",
             captureCandidate: nil
         )
@@ -702,10 +708,16 @@ final class PasteboardDiagnosticsTests: XCTestCase {
             hasFileURL: false,
             hasRTF: false,
             hasHTML: false,
+            hasImage: false,
+            imageTypes: [],
+            imageByteCountByType: [:],
+            chosenImageType: nil,
+            imageWithinSessionCap: false,
             rtfByteCount: nil,
             htmlByteCount: nil,
             plainStringByteCount: nil,
             firstItemTypeOrder: ["public.utf8-plain-text"],
+            firstItemImageTypeOrder: [],
             stringPreview: nil,
             captureCandidate: nil
         )
@@ -723,8 +735,10 @@ final class PasteboardDiagnosticsTests: XCTestCase {
             changeCount: 0, itemCount: 0, itemTypes: [],
             hasString: false, hasURL: false, hasFileURL: false,
             hasRTF: false, hasHTML: false,
+            hasImage: false, imageTypes: [], imageByteCountByType: [:],
+            chosenImageType: nil, imageWithinSessionCap: false,
             rtfByteCount: nil, htmlByteCount: nil, plainStringByteCount: nil,
-            firstItemTypeOrder: [],
+            firstItemTypeOrder: [], firstItemImageTypeOrder: [],
             stringPreview: nil, captureCandidate: nil
         ))
         let fieldNames = mirror.children.compactMap { $0.label }
@@ -744,10 +758,16 @@ final class PasteboardDiagnosticsTests: XCTestCase {
             hasFileURL: false,
             hasRTF: false,
             hasHTML: false,
+            hasImage: false,
+            imageTypes: [],
+            imageByteCountByType: [:],
+            chosenImageType: nil,
+            imageWithinSessionCap: false,
             rtfByteCount: nil,
             htmlByteCount: nil,
             plainStringByteCount: nil,
             firstItemTypeOrder: [],
+            firstItemImageTypeOrder: [],
             stringPreview: nil,
             captureCandidate: nil
         )

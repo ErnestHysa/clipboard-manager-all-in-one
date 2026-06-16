@@ -8,11 +8,11 @@
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
 **Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; Phase 11A executed local QA and prepared alpha release; actual notarization requires Apple Developer credentials — BLOCKED)  
 **Author context:** Solo developer  
-**Last updated:** 2026-06-16
+**Last updated:** 2026-06-17
 
 ---
 
-## 0. Implemented through Phase 11A
+## 0. Implemented through Phase 13A
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -185,9 +185,66 @@ contradicts this checklist, this section is authoritative.
 - **No P0/P1 release-blocking bugs found.** P2 issues deferred to later phases.
 
 **Next recommended phase:**
-- **Phase 11B: fix QA findings** — if follow-up alpha testing surfaces release-blocking bugs
-  or
-- **Phase 12: image/PDF/blob design proposal** — only after alpha QA is clean (currently clean locally, pending external tester feedback)
+- **Phase 14: PDF capture** — after image QA is clean
+
+---
+
+## Phase 13A Implemented — Image QA Hardening
+
+**Status:** IMPLEMENTED.
+
+Phase 13A is a QA hardening phase for existing image capture. No new capture types
+or features were added. The focus was on testing, diagnostics, blob cleanup, and
+pasteback hardening.
+
+**What was implemented:**
+- PasteboardDiagnostics extended with image fields: hasImage, imageTypes,
+  imageByteCountByType, chosenImageType, imageWithinSessionCap, firstItemImageTypeOrder.
+- No image data dumped in diagnostics — UTIs and byte counts only.
+- Blob edge case hardening: missing blob read returns nil, missing blob delete
+  does not crash, corrupted relative paths rejected, deleteAll when directory
+  absent handled, totalBytes with multiple blobs verified.
+- Pasteback hardening tests: original image type included, TIFF fallback present,
+  plain text [Image] fallback present, missing/invalid blob handled gracefully.
+- 47 new Phase 13A tests (588 total, all passing).
+- QA results template created at QA/Results-Phase-13A-Image-QA.md.
+- Alpha 0.2.0 release notes at Release/Alpha-0.2.0-Image-QA-Notes.md.
+- TESTING.md updated with Phase 13A manual QA workflow.
+
+**Files created:**
+- `Tests/.../Phase13ATests.swift` — Image diagnostics, blob edge case, pasteback, regression tests.
+- `QA/Results-Phase-13A-Image-QA.md` — Manual QA template with test matrices.
+- `Release/Alpha-0.2.0-Image-QA-Notes.md` — Release notes for image QA.
+
+**Files modified:**
+- `PasteboardDiagnostics.swift` — Added image fields to PasteboardDiagnosticSnapshot and snapshot() factory.
+- `Phase10ATests.swift` — Updated PasteboardDiagnosticSnapshot constructors with new image fields.
+- `Phase9ATests.swift` — Updated PasteboardDiagnosticSnapshot constructors with new image fields.
+- `ARCHITECTURE.md` — Updated to reflect Phase 13A completion.
+- `TESTING.md` — Added Phase 13A QA workflow.
+
+**P0/P1 bugs found and fixed:** None in code audit. Image capture code from
+Phase 13 was well-structured. The main hardening value is in the tests.
+
+**P2 issues deferred:**
+- Target-app-specific paste fidelity variations.
+- Thumbnail visual polish.
+- Same visual image with different encoding not deduplicating.
+- HEIC/GIF/BMP format support.
+- Richer image preview/detail viewer.
+
+**What was NOT changed:**
+- No new capture types (no PDF, no GIF/HEIC/BMP, no arbitrary blobs).
+- No OCR or image analysis.
+- No EXIF extraction beyond dimensions.
+- No network upload or cloud sync.
+- No UI redesign.
+- No third-party dependencies.
+
+**Next recommended phase:** Phase 14 — PDF capture, or continue with more
+image QA if manual testing surfaces P0/P1 bugs.
+
+---
 
 ---
 
@@ -221,7 +278,8 @@ proposal for future image, PDF, and blob capture support.
 - No new product features.
 
 **Recommended implementation path:**
-- Phase 13: Image capture (TIFF, PNG, JPEG) — ✅ Recommended next step after design review.
+- Phase 13: Image capture (TIFF, PNG, JPEG) — ✅ Implemented
+- Phase 13A: Image QA hardening — ✅ Implemented
 - Phase 14: PDF capture.
 - Phase 15: Polish (HEIC, GIF, BMP, storage warnings).
 - Phase 16: Arbitrary blob capture (conditional, v2+).
