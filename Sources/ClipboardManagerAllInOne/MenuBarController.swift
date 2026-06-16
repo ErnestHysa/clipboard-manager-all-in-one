@@ -38,6 +38,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// Whether SwiftData persistence is available.
     private var savedHistoryAvailable: Bool = true
 
+    /// The current shortcut display string. Updated by `updateShortcut(_:)`.
+    private var currentShortcutString: String = ShortcutDefinition.defaultQuickSwitcher.displayString
+
     init(settings: SettingsManager, privacy: PrivacyReminderManager) {
         self.settings = settings
         self.privacy = privacy
@@ -304,13 +307,38 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// Show or hide the shortcut registration status in the menu.
     func updateShortcutStatus(available: Bool) {
         guard let menu = statusItem?.menu else { return }
+        // Update the Open Clipboard History item's shortcut and status.
+        for item in menu.items {
+            if item.action == #selector(openHistory) {
+                if available {
+                    item.keyEquivalent = resolveKeyEquivalent(from: currentShortcutString)
+                    item.keyEquivalentModifierMask = resolveModifierMask(from: currentShortcutString)
+                } else {
+                    // Keep the item clickable but mark it unavailable.
+                    item.keyEquivalent = ""
+                    item.keyEquivalentModifierMask = []
+                }
+            }
+        }
         if let item = menu.item(withTag: MenuItemTags.shortcutStatus) {
             if available {
                 item.isHidden = true
             } else {
-                item.title = "Shortcut unavailable (\u{2318}\u{21E7}V may be in use)"
+                item.title = "Shortcut unavailable (\(currentShortcutString) may be in use)"
                 item.isEnabled = false
                 item.isHidden = false
+            }
+        }
+    }
+
+    /// Update the shortcut shown in the menu and status item.
+    func updateShortcut(_ shortcut: ShortcutDefinition) {
+        currentShortcutString = shortcut.displayString
+        guard let menu = statusItem?.menu else { return }
+        for item in menu.items {
+            if item.action == #selector(openHistory) {
+                item.keyEquivalent = resolveKeyEquivalent(from: shortcut.displayString)
+                item.keyEquivalentModifierMask = resolveModifierMask(from: shortcut.displayString)
             }
         }
     }
@@ -484,6 +512,51 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     // MARK: - Constants
+
+    /// Resolve the key equivalent character from a display string.
+    /// E.g. "⌘⇧V" → "v".
+    private func resolveKeyEquivalent(from display: String) -> String {
+        // Handle named keys first: strip modifiers and match the remainder.
+        let stripped = stripModifiers(from: display)
+        switch stripped {
+        case "Space":  return " "
+        case "\u{21A9}": return "\r"     // Return ↵ → carriage return
+        case "\u{238B}": return "\u{1B}" // Escape ⎋
+        case "\u{21E5}": return "\t"     // Tab ⇥
+        case "\u{232B}": return String(UnicodeScalar(NSDeleteCharacter)!) // Delete ⌫
+        default: break
+        }
+
+        // For single-character keys (letters, numbers, arrows), use the last
+        // visible character.
+        if let last = stripped.last, last.isLetter || last.isNumber {
+            return String(last).lowercased()
+        }
+
+        // Arrow symbols or other specials — no key equivalent available.
+        return ""
+    }
+
+    /// Remove modifier symbols from a display string.
+    private func stripModifiers(from display: String) -> String {
+        var result = display
+        result = result.replacingOccurrences(of: "\u{2318}", with: "")  // ⌘
+        result = result.replacingOccurrences(of: "\u{21E7}", with: "")  // ⇧
+        result = result.replacingOccurrences(of: "\u{2325}", with: "")  // ⌥
+        result = result.replacingOccurrences(of: "\u{2303}", with: "")  // ⌃
+        return result
+    }
+
+    /// Resolve the modifier mask from a display string.
+    /// E.g. "⌘⇧V" → [.command, .shift].
+    private func resolveModifierMask(from display: String) -> NSEvent.ModifierFlags {
+        var mask: NSEvent.ModifierFlags = []
+        if display.contains("\u{2318}") { mask.insert(.command) }    // ⌘
+        if display.contains("\u{21E7}") { mask.insert(.shift) }      // ⇧
+        if display.contains("\u{2325}") { mask.insert(.option) }     // ⌥
+        if display.contains("\u{2303}") { mask.insert(.control) }    // ⌃
+        return mask
+    }
 
     private enum MenuItemTags {
         static let sessionCount = 100

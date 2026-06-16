@@ -32,6 +32,11 @@ final class PreferencesViewModel: ObservableObject {
     @Published var savedHistoryWarningItemCount: Int
     @Published var sessionItemCount: Int
 
+    // MARK: - Shortcut (Phase 8C)
+    @Published var globalShortcut: ShortcutDefinition
+    @Published var shortcutError: String?
+    @Published var shortcutWarning: String?
+
     // MARK: - Callbacks (wired by AppCoordinator)
 
     /// User asked to clear the current session. Coordinator runs the
@@ -89,6 +94,9 @@ final class PreferencesViewModel: ObservableObject {
         self.sessionHistoryLimit = settings.sessionHistoryLimit
         self.savedHistoryWarningItemCount = settings.savedHistoryWarningItemCount
         self.sessionItemCount = sessionItemCount
+        self.globalShortcut = settings.globalShortcut
+        self.shortcutError = nil
+        self.shortcutWarning = nil
 
         let status = storageStatusProvider()
         self.savedStorageSize = status.formattedSavedHistorySize
@@ -111,6 +119,9 @@ final class PreferencesViewModel: ObservableObject {
         sessionHistoryLimit = settings.sessionHistoryLimit
         savedHistoryWarningItemCount = settings.savedHistoryWarningItemCount
         if let sessionItemCount { self.sessionItemCount = sessionItemCount }
+        globalShortcut = settings.globalShortcut
+        shortcutError = nil
+        shortcutWarning = nil
 
         let status = storageStatusProvider()
         savedStorageSize = status.formattedSavedHistorySize
@@ -198,6 +209,50 @@ final class PreferencesViewModel: ObservableObject {
     /// True when the "Enable Automatic Paste…" button should be visible.
     var showsAccessibilityAction: Bool {
         pasteMode == .pasteDirectly
+    }
+
+    // MARK: - Shortcut (Phase 8C)
+
+    /// The callback invoked when the user commits a new shortcut from the
+    /// recorder. AppCoordinator wires this to `updateGlobalShortcut(_:)`.
+    var onSetGlobalShortcut: ((ShortcutDefinition) -> Void)?
+
+    /// Called when the user clicks "Reset to Default" for the shortcut.
+    var onResetGlobalShortcut: (() -> Void)?
+
+    /// Attempt to set a new shortcut captured by the recorder.
+    func setGlobalShortcut(_ candidate: ShortcutDefinition) {
+        // Clear previous messages
+        shortcutError = nil
+        shortcutWarning = nil
+
+        let result = ShortcutValidator.validate(candidate)
+        switch result {
+        case .valid:
+            // Delegate to coordinator for Carbon registration.
+            onSetGlobalShortcut?(candidate)
+            // Re-read from settings — coordinator may have rolled back
+            // if Carbon registration failed.
+            globalShortcut = settings.globalShortcut
+
+        case .warning(let message):
+            shortcutWarning = message
+            // Allow the shortcut but show the warning.
+            onSetGlobalShortcut?(candidate)
+            // Re-read from settings in case registration failed.
+            globalShortcut = settings.globalShortcut
+
+        case .invalid(let message):
+            shortcutError = message
+            // Do NOT call onSetGlobalShortcut — keep the old shortcut.
+        }
+    }
+
+    /// Reset the shortcut to default.
+    func resetGlobalShortcutToDefault() {
+        shortcutError = nil
+        shortcutWarning = nil
+        onResetGlobalShortcut?()
     }
 
     /// Read-only session-limit label. The limit is not user-configurable yet.

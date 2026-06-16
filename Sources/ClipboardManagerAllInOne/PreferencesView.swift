@@ -53,8 +53,62 @@ struct PreferencesView: View {
 
             Divider()
 
+            shortcutSection
+
+            Divider()
+
             Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
             Button("Open Privacy Notice\u{2026}") { viewModel.openPrivacyNotice() }
+        }
+    }
+
+    // MARK: - Shortcut (Phase 8C)
+
+    private var shortcutSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Open Clipboard History")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                ShortcutRecorderView(
+                    shortcut: Binding(
+                        get: { viewModel.globalShortcut },
+                        set: { viewModel.globalShortcut = $0 }
+                    ),
+                    onCommit: { captured in
+                        viewModel.setGlobalShortcut(captured)
+                    }
+                )
+                .frame(width: 130, height: 28)
+
+                Button("Reset to Default") {
+                    viewModel.resetGlobalShortcutToDefault()
+                }
+                .controlSize(.small)
+            }
+
+            // Inline note
+            Text("Default: \u{2318}\u{21E7}V. This may conflict with Paste and Match Style in some apps.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // Error message
+            if let error = viewModel.shortcutError {
+                Label(error, systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // Warning message
+            if let warning = viewModel.shortcutWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

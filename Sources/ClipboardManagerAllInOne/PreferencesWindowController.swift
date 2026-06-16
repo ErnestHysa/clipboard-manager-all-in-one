@@ -53,6 +53,8 @@ final class PreferencesWindowController {
         model.onRequestManageExcludedApps = { AppPreferencesActions.shared.manageExcludedApps?() }
         model.onPasteModeChanged = { _ in AppPreferencesActions.shared.pasteModeChanged?() }
         model.onCapturingChanged = { _ in AppPreferencesActions.shared.capturingChanged?() }
+        model.onSetGlobalShortcut = { candidate in AppPreferencesActions.shared.setGlobalShortcut?(candidate) }
+        model.onResetGlobalShortcut = { AppPreferencesActions.shared.resetGlobalShortcut?() }
 
         self.viewModel = model
 
@@ -162,4 +164,6 @@ final class AppPreferencesActions {
     var manageExcludedApps: (() -> Void)?
     var pasteModeChanged: (() -> Void)?
     var capturingChanged: (() -> Void)?
+    var setGlobalShortcut: ((ShortcutDefinition) -> Void)?
+    var resetGlobalShortcut: (() -> Void)?
 }

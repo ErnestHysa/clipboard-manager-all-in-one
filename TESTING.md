@@ -7,7 +7,7 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (177 tests):
+Current test suites (235 tests across 19 suites):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
@@ -26,6 +26,7 @@ Current test suites (177 tests):
 - `StorageWarningTests` — threshold default (1000), below/at/above threshold behavior, custom threshold, zero fallback, persistence
 - `QuickSwitcherRowActionTests` — action enum feedback messages, footer hint per mode + AX state, primary action label per mode + AX state, session-delete isolation
 - `AccessibilityPermissionStatusTests` (Phase 8B) — diagnostic snapshot fields, `tccutil` reset command, fallback message wording, signing-class labels
+- `ShortcutCustomizationTests` (Phase 8C) — ShortcutDefinition model, Codable round-trip, modifier detection, display formatter with macOS-conventional modifier ordering, validator (valid/warning/invalid cases), SettingsManager shortcut persistence, corrupted data fallback, Clear All Data reset
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -831,3 +832,89 @@ PasteController, or FloatingPanelController.hide().
 - [ ] `./Scripts/release/verify-release.sh` still passes
 - [ ] `./Scripts/install-local-qa.sh` runs end-to-end and prints a stable path
 - [ ] `./Scripts/dev/reset-accessibility-permission.sh` runs end-to-end and prints next steps
+
+---
+
+## Phase 8C Manual QA — Shortcut Customization
+
+> **New:** Global shortcut can be changed from Preferences. Default remains
+> Cmd+Shift+V. Recorder is local to Preferences only — no global key
+> interception, no Input Monitoring, no Accessibility required for the
+> shortcut itself.
+
+### Shortcut defaults
+
+- [ ] Fresh app (or after Clear All Data) starts with Cmd+Shift+V
+- [ ] Menu bar shows "Open Clipboard History" with Cmd+Shift+V shortcut
+- [ ] Cmd+Shift+V opens the Quick Switcher
+
+### Change shortcut
+
+- [ ] Open Preferences → General → "Open Clipboard History"
+- [ ] Click the shortcut recorder — shows "Press shortcut…"
+- [ ] Press Cmd+Option+V
+- [ ] Confirm recorder shows ⌘⌥V
+- [ ] Confirm the menu bar "Open Clipboard History" now shows ⌘⌥V
+- [ ] Confirm Cmd+Option+V opens the Quick Switcher
+- [ ] Confirm old Cmd+Shift+V NO LONGER opens the Quick Switcher
+
+### Invalid shortcuts
+
+- [ ] Click recorder, press Shift+V — confirm rejected with error message
+- [ ] Press Cmd+V — confirm rejected ("reserved for Paste")
+- [ ] Press Cmd+Q — confirm rejected ("reserved for Quit")
+- [ ] After rejection, confirm previous shortcut remains working
+
+### Warning shortcut
+
+- [ ] Press Cmd+Shift+V (the default) — confirm warning appears
+      ("may conflict with Paste and Match Style")
+- [ ] Confirm shortcut is still accepted despite warning
+
+### Reset to default
+
+- [ ] Set shortcut to Cmd+Option+V
+- [ ] Click "Reset to Default"
+- [ ] Confirm recorder shows ⌘⇧V
+- [ ] Confirm menu bar shows ⌘⇧V
+- [ ] Confirm Cmd+Shift+V opens the Quick Switcher again
+
+### Persistence
+
+- [ ] Set shortcut to Cmd+Option+V
+- [ ] Quit the app
+- [ ] Relaunch
+- [ ] Open Preferences — confirm recorder shows ⌘Option+V
+- [ ] Confirm menu bar shows ⌘Option+V
+- [ ] Confirm Cmd+Option+V opens the Quick Switcher
+
+### Clear All Data resets shortcut
+
+- [ ] Set a custom shortcut
+- [ ] Perform Clear All Data
+- [ ] Acknowledge onboarding
+- [ ] Open Preferences — confirm shortcut shows ⌘⇧V (default)
+- [ ] Confirm Cmd+Shift+V opens the Quick Switcher
+
+### Shortcut registration conflict
+
+If possible, configure another app to use the same shortcut:
+
+- [ ] Try to set a shortcut already owned by another app
+- [ ] Confirm error message: "Shortcut unavailable — another app may already use …"
+- [ ] Confirm previous shortcut remains working
+
+### Regression (Phase 8C)
+
+- [ ] Quick Switcher star click still does not paste
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Accessibility status still refreshes live
+- [ ] Preferences still opens
+- [ ] Clear All Data resets shortcut to default
+- [ ] Saved History still works
+- [ ] App exclusions still work
+- [ ] `swift test` passes (235 tests)
+- [ ] `./Scripts/build-app.sh` succeeds
+- [ ] `./Scripts/release/verify-release.sh` still passes
+- [ ] `./Scripts/install-local-qa.sh` runs end-to-end

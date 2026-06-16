@@ -123,7 +123,7 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 - Image / PDF / blob capture
 - Rich text / HTML / URL capture
-- Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
+- [x] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
 - Notifications
 - Metal rendering
 - Mac App Store build
@@ -298,8 +298,25 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
 - [x] Phase 8A: Quick Switcher interaction polish (star-click bug fix, sibling row/star buttons, footer hints, context menu)
 - [x] Phase 8B: Accessibility permission stability — live diagnostic snapshot, `tccutil reset` troubleshooting button, local QA install script, accessibility reset script, no cached trust state, stable dev-signing flow
+- [x] Phase 8C: Shortcut customization — shortcut recorder in Preferences, dynamic Carbon hotkey re-registration, validation, reset to default, dynamic menu bar label update
 
-## Architecture
+## Shortcut Customization
+
+The global shortcut for opening the Quick Switcher can be changed from
+**Preferences → General → Open Clipboard History**.
+
+- The default is **\u2318\u21E7V** (Cmd+Shift+V).
+- Click the shortcut recorder, press your desired key combination, and the new shortcut is saved automatically.
+- **Shortcut recording is local to Preferences** — it does NOT globally intercept keys and does NOT require Input Monitoring or Accessibility.
+- The shortcut uses Carbon `RegisterEventHotKey` (the same stable legacy API used for the default). No extra permissions are needed.
+- **Shift+V alone is not allowed** because it would block normal typing.
+- **Cmd+V, Cmd+Q, Cmd+W, Cmd+Tab, Cmd+Space** are rejected (system conflicts).
+- Cmd+Shift+V shows a warning that it may conflict with Paste and Match Style, but is allowed.
+- If Carbon registration fails (another app already owns the shortcut), the previous shortcut is kept and an error is shown.
+- A "Reset to Default" button restores Cmd+Shift+V.
+- The menu bar item updates to show the current shortcut.
+- Clear All Data resets the shortcut to default.
+- **Accessibility is only required for Automatic Paste, not for the global shortcut.**
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design document.
 See [TESTING.md](TESTING.md) for the manual QA checklist.

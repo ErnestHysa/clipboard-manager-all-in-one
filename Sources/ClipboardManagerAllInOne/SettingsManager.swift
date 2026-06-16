@@ -75,6 +75,34 @@ final class SettingsManager {
         set { defaults.set(newValue, forKey: Keys.launchAtLoginDesired) }
     }
 
+    // MARK: - Global Shortcut (Phase 8C)
+
+    /// The user's chosen global shortcut for opening the Quick Switcher.
+    /// Stored as JSON-encoded `ShortcutDefinition` in UserDefaults.
+    /// If decoding fails (corrupted data, missing key), returns the default.
+    var globalShortcut: ShortcutDefinition {
+        get {
+            guard let data = defaults.data(forKey: Keys.globalShortcut) else {
+                return .defaultQuickSwitcher
+            }
+            do {
+                return try JSONDecoder().decode(ShortcutDefinition.self, from: data)
+            } catch {
+                return .defaultQuickSwitcher
+            }
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Keys.globalShortcut)
+            }
+        }
+    }
+
+    /// Reset the global shortcut to the default Cmd+Shift+V.
+    func resetGlobalShortcutToDefault() {
+        globalShortcut = .defaultQuickSwitcher
+    }
+
     // MARK: - App Exclusions
 
     /// Bundle identifiers excluded from clipboard capture.
@@ -126,6 +154,7 @@ final class SettingsManager {
             Keys.excludedBundleIdentifiers,
             Keys.savedHistoryWarningItemCount,
             Keys.launchAtLoginDesired,
+            Keys.globalShortcut,
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -138,5 +167,6 @@ final class SettingsManager {
         static let excludedBundleIdentifiers = "excludedBundleIdentifiers"
         static let savedHistoryWarningItemCount = "savedHistoryWarningItemCount"
         static let launchAtLoginDesired = "launchAtLoginDesired"
+        static let globalShortcut = "globalShortcut"
     }
 }

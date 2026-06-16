@@ -171,6 +171,8 @@ final class AppCoordinator {
         actions.manageExcludedApps = { [weak self] in self?.showExcludedAppsWindow() }
         actions.pasteModeChanged = { [weak self] in self?.menuBarController?.refreshPasteModeMenu() }
         actions.capturingChanged = { [weak self] in self?.menuBarController?.refreshPauseLabel() }
+        actions.setGlobalShortcut = { [weak self] candidate in self?.updateGlobalShortcut(candidate) }
+        actions.resetGlobalShortcut = { [weak self] in self?.resetGlobalShortcutToDefault() }
     }
 
     /// Show the Preferences window. Brings the existing window forward if open.
@@ -205,16 +207,79 @@ final class AppCoordinator {
             self?.capturePreviousAppBeforeShowingSwitcher()
             self?.openHistory()
         }
-        manager.register()
+
+        // Register the persisted shortcut (or default if none).
+        let shortcut = settings.globalShortcut
+        manager.register(shortcut)
         self.shortcutManager = manager
 
-        // Reflect registration status in the menu bar
-        let isAvailable = manager.isRegistered
-        menuBarController?.updateShortcutStatus(available: isAvailable)
+        // Keep the menu in sync with the current shortcut.
+        menuBarController?.updateShortcut(shortcut)
+        menuBarController?.updateShortcutStatus(available: manager.isRegistered)
 
         if let error = manager.lastError {
             print("[ShortcutManager] \(error)")
         }
+    }
+
+    // MARK: - Shortcut Update (Phase 8C)
+
+    /// Attempt to change the global shortcut.
+    ///
+    /// Flow:
+    /// 1. Validate the candidate.
+    /// 2. If valid or warning, try to register via Carbon.
+    /// 3. On success, persist and update UI.
+    /// 4. On failure, keep the old shortcut and return the error.
+    ///
+    /// - Parameter candidate: The new shortcut definition.
+    /// - Returns: `nil` on success, or an error message on failure.
+    @discardableResult
+    func updateGlobalShortcut(_ candidate: ShortcutDefinition) -> String? {
+        guard let manager = shortcutManager else {
+            return "Shortcut manager is not available."
+        }
+
+        // Persist the candidate regardless of Carbon outcome so the UI
+        // can display what the user tried to set.
+        settings.globalShortcut = candidate
+
+        // Attempt registration.
+        let ok = manager.register(candidate)
+
+        if ok {
+            // Success — persist + update menus.
+            menuBarController?.updateShortcut(candidate)
+            menuBarController?.updateShortcutStatus(available: true)
+            return nil
+        } else {
+            // Registration failed — restore the old shortcut.
+            let fallback = manager.currentShortcut ?? .defaultQuickSwitcher
+            if fallback != candidate {
+                // Only re-register the fallback if it differs from the failed
+                // candidate (Carbon may have already cleaned up).
+                _ = manager.register(fallback)
+                settings.globalShortcut = fallback
+            }
+            menuBarController?.updateShortcut(fallback)
+            menuBarController?.updateShortcutStatus(available: manager.isRegistered)
+            return manager.lastError ?? "Shortcut could not be registered."
+        }
+    }
+
+    /// Reset the global shortcut to the default Cmd+Shift+V.
+    func resetGlobalShortcutToDefault() {
+        let fallback = ShortcutDefinition.defaultQuickSwitcher
+        if shortcutManager?.register(fallback) == true {
+            settings.globalShortcut = fallback
+        } else {
+            // If even the default fails, still persist it so the UI shows it.
+            settings.globalShortcut = fallback
+        }
+        menuBarController?.updateShortcut(fallback)
+        menuBarController?.updateShortcutStatus(
+            available: shortcutManager?.isRegistered ?? false
+        )
     }
 
     private func setupPanel() {

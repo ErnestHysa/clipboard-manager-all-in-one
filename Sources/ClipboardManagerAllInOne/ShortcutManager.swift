@@ -11,12 +11,19 @@ extension Notification.Name {
 /// This is a stable legacy API commonly used for this purpose.
 ///
 /// Default shortcut: Cmd+Shift+V (keyCode 9 on ANSI layout).
+///
+/// Phase 8C: supports dynamic shortcut updates. Unregisters the old hotkey
+/// before registering a new one. Persisted via SettingsManager.
 @MainActor
 final class ShortcutManager {
 
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var observer: NSObjectProtocol?
+
+    /// The shortcut that is currently registered (or was last attempted).
+    /// Nil until the first registration succeeds.
+    private(set) var currentShortcut: ShortcutDefinition?
 
     /// Called when the shortcut is triggered.
     var onTrigger: (() -> Void)?
@@ -44,12 +51,18 @@ final class ShortcutManager {
 
     // MARK: - Registration
 
-    func register(
-        keyCode: UInt32 = 9,              // V on ANSI layout
-        modifiers: UInt32 = UInt32(cmdKey | shiftKey)  // Cmd + Shift
-    ) {
+    /// Register a shortcut. Unregisters any previously registered hotkey first.
+    ///
+    /// - Parameter shortcut: The shortcut definition to register.
+    /// - Returns: true if registration succeeded, false otherwise.
+    ///   lastError is set on failure.
+    @discardableResult
+    func register(_ shortcut: ShortcutDefinition) -> Bool {
         unregister()
         lastError = nil
+
+        let keyCode = shortcut.keyCode
+        let modifiers = shortcut.carbonModifiers
 
         // Step 1: Install the carbon event handler
         var eventSpec = EventTypeSpec(
@@ -68,11 +81,12 @@ final class ShortcutManager {
         )
 
         guard installStatus == noErr else {
-            lastError = "Failed to install event handler (OSStatus: \(installStatus))"
+            let msg = "Failed to install event handler (OSStatus: \(installStatus))"
+            lastError = msg
             #if DEBUG
-            print("[ShortcutManager] \(lastError ?? "")")
+            print("[ShortcutManager] \(msg)")
             #endif
-            return
+            return false
         }
 
         self.eventHandler = handler
@@ -95,23 +109,32 @@ final class ShortcutManager {
         )
 
         guard registerStatus == noErr else {
-            lastError = "Failed to register hot key (OSStatus: \(registerStatus)). Another app may be using Cmd+Shift+V."
+            let msg = "Shortcut unavailable — another app may already use \(shortcut.displayString)."
+            lastError = msg
             #if DEBUG
-            print("[ShortcutManager] \(lastError ?? "")")
+            print("[ShortcutManager] \(msg)")
             #endif
             if let handler = handler {
                 RemoveEventHandler(handler)
                 self.eventHandler = nil
             }
-            return
+            return false
         }
 
         self.hotKeyRef = ref
+        self.currentShortcut = shortcut
         self.isRegistered = true
 
         #if DEBUG
-        print("[ShortcutManager] Registered Cmd+Shift+V")
+        print("[ShortcutManager] Registered \(shortcut.displayString)")
         #endif
+
+        return true
+    }
+
+    /// Convenience: register the default shortcut (Cmd+Shift+V).
+    func registerDefault() {
+        register(.defaultQuickSwitcher)
     }
 
     func unregister() {

@@ -2,7 +2,7 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 8B (Accessibility permission stability)  
+**Revision reason:** Updated after Phase 8C (Shortcut customization)  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 8B
+## 0. Implemented through Phase 8C
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -79,12 +79,13 @@ contradicts this checklist, this section is authoritative.
 - [x] Phase 8B: `Scripts/dev/reset-accessibility-permission.sh` uses the public `tccutil reset Accessibility <bundle-id>` mechanism to recover from stuck TCC state without editing the TCC database; ships with `--help` and explicit next-step instructions
 - [x] Phase 8B: Release verification and clear-all-data flows verified to leave no stale trust state — Accessibility is OS-owned and not stored in `UserDefaults` or cleared by `Clear All Data`
 - [x] Phase 8B: Diagnostic snapshot reads signing identity via `SecCodeCopySelf` + `SecCodeCopyStaticCode` + `SecCodeCopySigningInformation` — no shell-out from app code; detailed authority printed by shell scripts via `codesign -dv`
+- [x] Phase 8C: Shortcut customization — `ShortcutDefinition` model (Codable, Equatable, Sendable), `ShortcutDisplayFormatter` (macOS-conventional ⌘⇧⌥⌃ modifier ordering), `ShortcutValidator` (structured valid/warning/invalid results, blocks Shift+V, Cmd+V, Cmd+Q, Cmd+W, Cmd+Tab, Cmd+Space, warns on Cmd+Shift+V), `ShortcutRecorderView` (AppKit NSViewRepresentable, local key-down capture — no Input Monitoring, no global event tap), dynamic Carbon hotkey re-registration in `ShortcutManager`, `SettingsManager.globalShortcut` JSON persistence, Clear All Data reset, dynamic menu bar shortcut label update via `MenuBarController.updateShortcut(_:)` / `updateShortcutStatus(available:)`
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
 - [ ] Rich text / HTML / URL capture
 - [ ] Multi-paste mode
-- [ ] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V; no customization UI)
+- [x] Shortcut recorder (implemented in Phase 8C — local key capture in Preferences only, no Input Monitoring)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
 - [ ] Completed Developer ID signing / notarization (scripts exist in Phase 7.5 but have not been run with real credentials — the app is not yet notarized or Gatekeeper-verified)
 - [ ] Encryption at rest
@@ -148,14 +149,12 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 8C. Phase 8B was the Accessibility
-permission stability work (diagnostic snapshot, local QA install script,
-`reset-accessibility-permission.sh` script, live trust refresh points).
-Phase 8C is shortcut customization: a recorder UI for `Cmd+Shift+V` and
-any future shortcuts, persisted via `UserDefaults`, with a conflict
-detector. The recorder is deliberately deferred so the permission work
-could land first; if more alpha QA permission issues are found, those
-take priority over the recorder.
+**Next recommended phase:** Phase 8D or Phase 9. Phase 8C is complete —
+shortcut customization is implemented (recorder UI in Preferences,
+Carbon hotkey re-registration, validation, reset to default, dynamic
+menu label). If manual QA for Phase 8C surfaces issues, Phase 8D
+(alpha QA fixes) takes priority. Otherwise Phase 9 (URL/file/rich text
+capture planning) can begin, only after QA is clean.
 
 ---
 
@@ -2683,6 +2682,80 @@ No-go if any of these remain unresolved:
 - temporary blobs are stored in Application Support;
 - session overflow protects saved rows from session eviction;
 - privacy text overstates network or storage guarantees.
+
+---
+
+## Phase 8C Summary
+
+Phase 8C adds reliable shortcut customization without extra permissions.
+The global Quick Switcher shortcut is no longer hardcoded to Cmd+Shift+V;
+users can change it from Preferences.
+
+### What changed
+
+1. **`ShortcutDefinition`** — new model (Codable, Equatable, Sendable) with
+   Carbon key code, Carbon modifier mask, and a user-facing display string.
+   Default remains Cmd+Shift+V.
+2. **`ShortcutDisplayFormatter`** — produces readable shortcut symbols in
+   macOS-conventional order (⌘⇧⌥⌃). Supports letters, numbers, Space,
+   Return, Escape, Tab, Delete, arrows, and F-keys. Unknown key codes
+   are shown as "Key <code>".
+3. **`ShortcutValidator`** — structured validation returning `.valid`,
+   `.warning(String)`, or `.invalid(String)`. Blocks Shift+V, Cmd+V,
+   Cmd+Q, Cmd+W, Cmd+Tab, Cmd+Space. Warns on Cmd+Shift+V (Paste and
+   Match Style conflict).
+4. **`SettingsManager.globalShortcut`** — JSON-persisted via UserDefaults.
+   Corrupted data falls back to default. `resetAllSettings()` clears the
+   shortcut (restores default).
+5. **`ShortcutManager.register(_:)`** — now accepts a `ShortcutDefinition`
+   parameter. Unregisters old hotkey before registering new one.
+   `currentShortcut` tracks the last successfully registered shortcut.
+6. **`AppCoordinator.updateGlobalShortcut(_:)`** — validates, registers via
+   Carbon, persists on success, and rolls back on failure.
+7. **`ShortcutRecorderView`** — native AppKit NSViewRepresentable wrapping
+   a custom NSTextField subclass. Captures key-down events locally while
+   the view is first responder. Escape cancels, Delete/Backspace resets
+   to default. Does NOT globally intercept keys, does NOT use CGEventTap,
+   does NOT require Input Monitoring.
+8. **Preferences → General** — new "Open Clipboard History" section with
+   the shortcut recorder and "Reset to Default" button. Inline errors
+   for invalid shortcuts, inline warnings for conflicts.
+9. **Menu bar label** — dynamically updates to show the current shortcut.
+   Uses `resolveKeyEquivalent` and `resolveModifierMask` to extract the
+   key character and modifier flags from the display string.
+10. **235 tests pass** — 36 new ShortcutCustomizationTests covering the
+    model, formatter, validator, persistence, and view-model integration.
+
+### What did NOT change
+
+- Copy Only remains the default paste mode.
+- Automatic Paste remains opt-in, requires Accessibility, falls back to
+  copy-only when trust is missing.
+- Current session remains memory-only.
+- Saved history remains explicit opt-in.
+- No image, PDF, blob, or rich text capture.
+- No iCloud sync, networking, analytics, crash reporting, Sparkle,
+  Metal, or DMG/notarization changes.
+- Accessibility status checks (Phase 8B) are unchanged — the diagnostic
+  snapshot, `tccutil reset` button, and live trust refresh points all
+  remain exactly as they were.
+
+### Why no CGEventTap
+
+CGEventTap would require Input Monitoring permission, which is a
+heavyweight permission that many users are reluctant to grant for a
+clipboard manager. The Carbon RegisterEventHotKey API does not require
+any special permission. The shortcut recorder captures keys locally
+inside Preferences only — it does not intercept keys globally.
+
+### Next recommended phase
+
+Two candidates:
+
+1. **Phase 8D: alpha QA fixes** — if manual QA for Phase 8C surfaces
+   bugs, those take priority over new features.
+2. **Phase 9: URL/file/rich text capture planning** — only after all
+   Phase 8C QA is clean.
 
 ---
 
