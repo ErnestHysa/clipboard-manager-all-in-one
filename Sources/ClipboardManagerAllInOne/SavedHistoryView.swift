@@ -60,9 +60,10 @@ struct SavedHistoryView: View {
             e.plainText.lowercased().contains(lower)
                 || e.previewText.lowercased().contains(lower)
                 || (e.sourceDisplayName?.lowercased().contains(lower) ?? false)
-                // Phase 13: image entries match "image" and UTI
+                // Phase 13-14: image/PDF entries match kind keywords
                 || (e.blobKindRaw?.lowercased().contains(lower) ?? false)
                 || (e.blobUTI?.lowercased().contains(lower) ?? false)
+                || (e.kind == .pdf && "pdf".contains(lower))
         }
     }
 
@@ -180,23 +181,24 @@ private struct SavedEntryRow: View {
     let onPaste: () -> Void
     let onDelete: () -> Void
 
-    /// Whether the blob file is missing for an image entry.
+    /// Whether the blob file is missing for an image or PDF entry.
     /// Uses FileManager.fileExists for a light check instead of reading blob data.
     private var isMissingBlob: Bool {
-        guard entry.kind == .image, let path = entry.blobRelativePath else { return false }
+        guard (entry.kind == .image || entry.kind == .pdf),
+              let path = entry.blobRelativePath else { return false }
         let url = BlobStorageManager.blobsDirectoryURL.appendingPathComponent(path)
         return !FileManager.default.fileExists(atPath: url.path)
     }
 
     /// Whether Copy/Paste should be disabled (missing blob).
     private var actionsDisabled: Bool {
-        entry.kind == .image && isMissingBlob
+        (entry.kind == .image || entry.kind == .pdf) && isMissingBlob
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            // Phase 13: show thumbnail for image entries if available
-            if entry.kind == .image,
+            // Phase 13-14: show thumbnail for image/PDF entries if available
+            if (entry.kind == .image || entry.kind == .pdf),
                let thumbPath = entry.thumbnailRelativePath,
                let thumbData = BlobStorageManager.readThumbnail(relativePath: thumbPath),
                let nsImage = NSImage(data: thumbData) {
@@ -206,7 +208,7 @@ private struct SavedEntryRow: View {
                     .frame(width: 20, height: 20)
                     .clipShape(RoundedRectangle(cornerRadius: 3))
             } else {
-                Image(systemName: isMissingBlob ? "photo.badge.exclamationmark" : entry.iconName)
+                Image(systemName: isMissingBlob ? "doc.badge.exclamationmark" : entry.iconName)
                     .font(.system(size: 14))
                     .foregroundStyle(isMissingBlob ? .orange : .secondary)
                     .frame(width: 20, height: 20)
@@ -214,7 +216,8 @@ private struct SavedEntryRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 if isMissingBlob {
-                    Text("Image — Missing file")
+                    let kindLabel = entry.kind == .pdf ? "PDF" : "Image"
+                    Text("\(kindLabel) — Missing file")
                         .font(.body)
                         .foregroundStyle(.orange)
                         .lineLimit(1)
@@ -226,8 +229,12 @@ private struct SavedEntryRow: View {
                 }
 
                 HStack(spacing: 6) {
-                    if entry.kind == .image, let size = entry.blobByteCount {
-                        Text(ImageCaptureLimits.formatBytes(size))
+                    if (entry.kind == .image || entry.kind == .pdf),
+                       let size = entry.blobByteCount {
+                        let formattedSize = entry.kind == .pdf
+                            ? PDFCaptureLimits.formatBytes(size)
+                            : ImageCaptureLimits.formatBytes(size)
+                        Text(formattedSize)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text("\u{00B7}")

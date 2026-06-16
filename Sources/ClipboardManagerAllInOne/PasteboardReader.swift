@@ -3,8 +3,8 @@ import Foundation
 
 /// Reads supported content from NSPasteboard on the main actor.
 ///
-/// Phase 13: reads plain text, URLs, file references, RTF, HTML, and images.
-/// Does not read PDFs, colors, or unknown UTIs.
+/// Phase 14: reads plain text, URLs, file references, RTF, HTML, images, and PDFs.
+/// Does not read colors or unknown UTIs.
 ///
 /// Privacy note: macOS 15.4+ may gate pasteboard content access.
 /// All reads handle nil gracefully and never crash.
@@ -69,9 +69,18 @@ final class PasteboardReader {
             || types.contains("public.jpg")
     }
 
-    /// Check whether any readable content is available (text, URL, file URL, RTF, HTML, or image).
+    /// Check whether the pasteboard currently has known PDF data.
+    /// Detects com.adobe.pdf and public.pdf types.
+    /// Does NOT detect arbitrary blobs or unknown UTIs.
+    func hasPDFType() -> Bool {
+        let types = Set(pasteboard.types?.map(\.rawValue) ?? [])
+        return types.contains("com.adobe.pdf")
+            || types.contains("public.pdf")
+    }
+
+    /// Check whether any readable content is available.
     func hasReadableContent() -> Bool {
-        hasReadableText() || hasURLType() || hasFileURLType() || hasRTFType() || hasHTMLType() || hasImageType()
+        hasReadableText() || hasURLType() || hasFileURLType() || hasRTFType() || hasHTMLType() || hasImageType() || hasPDFType()
     }
 
     /// Inspect marker types before content reads.
@@ -188,6 +197,29 @@ final class PasteboardReader {
         return nil
     }
 
+    /// Read PDF data from the pasteboard.
+    /// Checks known PDF types in priority order: com.adobe.pdf > public.pdf.
+    /// Returns nil if no known PDF data is available.
+    /// Does NOT read arbitrary blob types or file URLs.
+    func readPDFData() -> PDFReadResult? {
+        let types = pasteboard.types ?? []
+        let rawTypes = Set(types.map(\.rawValue))
+
+        // Priority: com.adobe.pdf, public.pdf
+        let pdfUTIs = ["com.adobe.pdf", "public.pdf"]
+
+        for uti in pdfUTIs {
+            if rawTypes.contains(uti) {
+                let pbType = NSPasteboard.PasteboardType(rawValue: uti)
+                if let data = pasteboard.data(forType: pbType), !data.isEmpty {
+                    return PDFReadResult(data: data, pasteboardType: uti)
+                }
+            }
+        }
+
+        return nil
+    }
+
     /// Parse a valid http/https URL from a plain text string.
     /// Does not make network requests. Only validates the prefix.
     /// Non-isolated: pure string function, no AppKit dependencies.
@@ -236,5 +268,11 @@ struct PasteboardMarkers: Sendable {
 struct ImageReadResult: Sendable {
     let data: Data
     let uti: String
+    let pasteboardType: String
+}
+
+/// Result of reading PDF data from the pasteboard.
+struct PDFReadResult: Sendable {
+    let data: Data
     let pasteboardType: String
 }

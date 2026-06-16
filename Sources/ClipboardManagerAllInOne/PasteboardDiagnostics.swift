@@ -27,6 +27,9 @@ struct PasteboardDiagnosticSnapshot {
     /// Whether known image data (TIFF/PNG/JPEG) is available on any item.
     /// Phase 13A: added for image QA diagnostics.
     let hasImage: Bool
+    /// Whether known PDF data is available on any item.
+    /// Phase 14: added for PDF diagnostics.
+    let hasPDF: Bool
     /// Array of image UTI strings available across all items.
     /// Phase 13A: added for image QA diagnostics.
     let imageTypes: [String]
@@ -70,6 +73,7 @@ struct PasteboardDiagnosticSnapshot {
         lines.append("hasRTF: \(hasRTF)")
         lines.append("hasHTML: \(hasHTML)")
         lines.append("hasImage: \(hasImage)")
+        lines.append("hasPDF: \(hasPDF)")
         if !imageTypes.isEmpty {
             lines.append("imageTypes: \(imageTypes.joined(separator: ", "))")
         }
@@ -158,6 +162,9 @@ enum PasteboardDiagnostics {
         let hasImage = allTypes.contains(where: { knownImageUTIs.contains($0) })
         let imageTypes: [String] = allTypes.filter { knownImageUTIs.contains($0) }
 
+        // Phase 14: PDF detection
+        let hasPDF = allTypes.contains(where: { ["com.adobe.pdf", "public.pdf"].contains($0) })
+
         // First item type order (preserves NSPasteboard fidelity ordering)
         let firstItemTypeOrder: [String] = items.first?.types.map { $0.rawValue } ?? []
         // Image types in first-item priority order
@@ -230,6 +237,7 @@ enum PasteboardDiagnostics {
             let reader = PasteboardReader(pasteboard: pb)
             let fileURLs = reader.readFileURLs()
             let url = reader.readURL()
+            let pdf = reader.readPDFData()
             let rtf = reader.readRTF()
             let html = reader.readHTML()
             let plain = reader.readPlainText()
@@ -237,6 +245,7 @@ enum PasteboardDiagnostics {
             let candidate = ClipboardCapturePlanner.chooseCandidate(
                 fileURLs: fileURLs,
                 url: url,
+                pdfData: pdf?.data,
                 rtfData: rtf,
                 htmlData: html,
                 plainText: plain
@@ -258,6 +267,8 @@ enum PasteboardDiagnostics {
             case .plainText(let text):
                 let truncated = text.count > 40 ? String(text.prefix(40)) + "…" : text
                 return "plainText (\"\(truncated)\")"
+            case .pdf:
+                return "pdf"
             case .none:
                 return "none"
             }
@@ -273,6 +284,7 @@ enum PasteboardDiagnostics {
             hasRTF: hasRTF,
             hasHTML: hasHTML,
             hasImage: hasImage,
+            hasPDF: hasPDF,
             imageTypes: imageTypes,
             imageByteCountByType: imageByteCountByType,
             chosenImageType: chosenImageType,

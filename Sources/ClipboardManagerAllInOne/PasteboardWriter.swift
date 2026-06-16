@@ -32,6 +32,8 @@ final class PasteboardWriter {
             return writeFileReference(from: entry)
         case .image:
             return writeImage(from: entry)
+        case .pdf:
+            return writePDF(from: entry)
         case .richText:
             return writeRichText(from: entry)
         case .html:
@@ -236,6 +238,64 @@ final class PasteboardWriter {
     func writeImageFallbackText(from entry: ClipboardEntry) -> Int? {
         pasteboard.clearContents()
         pasteboard.setString("[Image]", forType: .string)
+        return pasteboard.changeCount
+    }
+
+    /// Write a PDF entry to the pasteboard.
+    ///
+    /// For session entries: writes the original PDF data from the stored
+    /// PDFClipboardPayload in the representation.
+    ///
+    /// Also writes a plain text fallback "[PDF]" so that target apps that
+    /// don't accept PDFs still get something useful.
+    func writePDF(from entry: ClipboardEntry) -> Int? {
+        // Extract PDF data from the payload stored in the representation
+        guard let primaryItem = entry.items.first else { return nil }
+
+        let pdfPayload: PDFClipboardPayload? = primaryItem.representations.compactMap { rep -> PDFClipboardPayload? in
+            if case .data(let d) = rep.storage {
+                // Try decoding as PDFClipboardPayload first
+                if let payload = try? JSONDecoder().decode(PDFClipboardPayload.self, from: d) {
+                    return payload
+                }
+                // Fallback: raw PDF data
+                return PDFClipboardPayload(
+                    pasteboardType: rep.typeIdentifier,
+                    byteCount: d.count,
+                    originalData: d
+                )
+            }
+            return nil
+        }.first
+
+        guard let payload = pdfPayload else {
+            // Fall back to plain text "[PDF]" if no PDF data found
+            return writePDFFallbackText(from: entry)
+        }
+
+        pasteboard.clearContents()
+
+        // Write PDF data using com.adobe.pdf type (canonical PDF pasteboard type)
+        let pbType = NSPasteboard.PasteboardType(rawValue: "com.adobe.pdf")
+        pasteboard.setData(payload.originalData, forType: pbType)
+
+        // Plain text fallback: "[PDF]" or "[PDF — 3 pages]"
+        let textFallback: String
+        if let pageStr = payload.pageCountString {
+            textFallback = "[PDF — \(pageStr)]"
+        } else {
+            textFallback = "[PDF]"
+        }
+        pasteboard.setString(textFallback, forType: .string)
+
+        return pasteboard.changeCount
+    }
+
+    /// Fallback: write "[PDF]" text when no PDF data is available
+    /// (e.g. saved history entry with missing blob file).
+    func writePDFFallbackText(from entry: ClipboardEntry) -> Int? {
+        pasteboard.clearContents()
+        pasteboard.setString("[PDF]", forType: .string)
         return pasteboard.changeCount
     }
 

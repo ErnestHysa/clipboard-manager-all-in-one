@@ -159,7 +159,7 @@ final class ClipboardMonitor {
 
     /// Read a ClipboardEntry from the pasteboard.
     ///
-    /// Reads all available content types (file URLs, URL, image, RTF, HTML,
+    /// Reads all available content types (file URLs, URL, image, PDF, RTF, HTML,
     /// plain text), then delegates to ClipboardCapturePlanner for priority ordering.
     /// This makes capture priority testable in isolation.
     ///
@@ -167,11 +167,12 @@ final class ClipboardMonitor {
     /// 1. fileReference if explicit file URLs exist
     /// 2. url if pasteboard URL type
     /// 3. image if known image data exists and is within session cap
-    /// 4. richText if RTF data present with extractable plain text
-    /// 5. html if HTML data present with extractable plain text
-    /// 6. url if plain text detected as URL
-    /// 7. plainText
-    /// 8. none
+    /// 4. pdf if known PDF data exists and is within session cap
+    /// 5. richText if RTF data present with extractable plain text
+    /// 6. html if HTML data present with extractable plain text
+    /// 7. url if plain text detected as URL
+    /// 8. plainText
+    /// 9. none
     private func readEntry(source: ClipboardSource, markers: PasteboardMarkers) -> ClipboardEntry? {
         // Read all available content types without priority filtering
         let fileURLs = accessController.safeReadFileURLs()
@@ -186,6 +187,15 @@ final class ClipboardMonitor {
             imageResult = nil
         }
 
+        // Only read PDF data if PDF type is detected (avoid unnecessary
+        // large data reads when no PDF is present).
+        let pdfResult: PDFReadResult?
+        if accessController.hasPDFType() {
+            pdfResult = accessController.safeReadPDF()
+        } else {
+            pdfResult = nil
+        }
+
         let rtfData = accessController.safeReadRTF()
         let htmlData = accessController.safeReadHTML()
         let plainText = accessController.safeReadPlainText()
@@ -196,6 +206,7 @@ final class ClipboardMonitor {
             url: urlString,
             imageData: imageResult?.data,
             imageUTI: imageResult?.uti,
+            pdfData: pdfResult?.data,
             rtfData: rtfData,
             htmlData: htmlData,
             plainText: plainText
@@ -223,6 +234,14 @@ final class ClipboardMonitor {
             return normalizer.makeImageEntry(
                 imageData: data,
                 uti: uti,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+
+        case .pdf(let data):
+            return normalizer.makePDFEntry(
+                pdfData: data,
                 source: source,
                 markers: markers,
                 changeCount: lastChangeCount

@@ -58,6 +58,8 @@ final class SavedHistoryEntry {
     var imageWidth: Int?
     /// Image height in pixels, if available.
     var imageHeight: Int?
+    /// Phase 14: page count for PDF entries, if available.
+    var pdfPageCount: Int?
 
     /// Convenience: split fileURLString into individual file URL strings.
     /// Returns an empty array when fileURLString is nil.
@@ -91,6 +93,7 @@ final class SavedHistoryEntry {
         case .richText:     return "doc.richtext"
         case .html:         return "doc.richtext"
         case .image:        return "photo"
+        case .pdf:          return "doc.richtext"
         default:            return "text.alignleft"
         }
     }
@@ -117,7 +120,8 @@ final class SavedHistoryEntry {
         blobRelativePath: String? = nil,
         thumbnailRelativePath: String? = nil,
         imageWidth: Int? = nil,
-        imageHeight: Int? = nil
+        imageHeight: Int? = nil,
+        pdfPageCount: Int? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
@@ -141,5 +145,6 @@ final class SavedHistoryEntry {
         self.thumbnailRelativePath = thumbnailRelativePath
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+        self.pdfPageCount = pdfPageCount
     }
 }

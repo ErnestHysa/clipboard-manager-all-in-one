@@ -323,8 +323,8 @@ private struct QuickSwitcherRow: View {
 
     private var rowContent: some View {
         HStack(alignment: .top, spacing: 8) {
-            // Phase 13: show thumbnail for image entries, SF Symbol for others
-            if entry.preview.iconName == "photo",
+            // Phase 13-14: show thumbnail for image/PDF entries, SF Symbol for others
+            if (entry.preview.iconName == "photo" || entry.items.first?.preferredKind == .pdf),
                let imageData = extractThumbnailData(from: entry) {
                 SwiftUI.Image(nsImage: NSImage(data: imageData) ?? NSImage())
                     .resizable()
@@ -378,13 +378,21 @@ private struct QuickSwitcherRow: View {
         .contentShape(Rectangle())
     }
 
-    /// Extract thumbnail PNG data from an image entry's ImageClipboardPayload.
+    /// Extract thumbnail PNG data from an image or PDF entry's payload.
     private func extractThumbnailData(from entry: ClipboardEntry) -> Data? {
-        guard let primaryItem = entry.items.first,
-              primaryItem.preferredKind == .image else { return nil }
+        guard let primaryItem = entry.items.first else { return nil }
+        let kind = primaryItem.preferredKind
+        guard kind == .image || kind == .pdf else { return nil }
         for rep in primaryItem.representations {
             if case .data(let d) = rep.storage {
-                if let payload = try? JSONDecoder().decode(ImageClipboardPayload.self, from: d) {
+                // Try image payload
+                if kind == .image,
+                   let payload = try? JSONDecoder().decode(ImageClipboardPayload.self, from: d) {
+                    return payload.thumbnailPNGData
+                }
+                // Try PDF payload
+                if kind == .pdf,
+                   let payload = try? JSONDecoder().decode(PDFClipboardPayload.self, from: d) {
                     return payload.thumbnailPNGData
                 }
             }

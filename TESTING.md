@@ -572,6 +572,93 @@ If second-Mac QA is not available, record as **BLOCKED** in the QA results.
 > implementation was performed. No manual runtime QA is required for image,
 > PDF, or blob capture at this stage.
 
+## Phase 14 — PDF Capture QA
+
+> **Phase 14** adds PDF clipboard capture. Manual QA covers PDF capture from various sources,
+> pasteback, saved history persistence, privacy verification, and regression.
+
+### PDF Capture Source Matrix
+
+| # | Source App | Expected Kind | Notes |
+|---|-----------|---------------|-------|
+| 1 | Preview (Copy PDF page) | pdf | com.adobe.pdf type |
+| 2 | Preview (Select All, Copy) | pdf | Full PDF data |
+| 3 | Safari (Copy PDF link content) | pdf | If browser copies PDF data |
+| 4 | Finder (Copy PDF file) | fileReference | Must NOT be PDF blob |
+| 5 | TextEdit (Copy text) | plainText | Must NOT be PDF |
+
+### PDF Pasteback Matrix
+
+| # | Target App | Expected | Notes |
+|---|-----------|----------|-------|
+| 1 | Preview | PDF pastes or new document | Target-app dependent |
+| 2 | Mail compose | PDF attachment | Typically accepts PDFs |
+| 3 | Finder | PDF file created | Pastes as .pdf clipping |
+| 4 | Notes | [PDF] text or attachment | Varies by Notes version |
+| 5 | Plain text editor | [PDF] text only | Expected fallback |
+
+### PDF Quick Switcher Checks
+
+- [ ] PDF entry shows "PDF" as title
+- [ ] PDF entry shows page count and size in subtitle (e.g. "1 page • 245 KB")
+- [ ] PDF entry shows doc.richtext icon (or first-page thumbnail if available)
+- [ ] Star click saves PDF without pasting
+- [ ] Row click copies/pastes PDF (depending on paste mode)
+- [ ] Right-click context menu works for PDF entries
+
+### PDF Save / Persistence
+
+- [ ] Save PDF from Quick Switcher (star or Cmd+S)
+- [ ] Quit and relaunch
+- [ ] Open Saved History — saved PDF appears
+- [ ] Copy saved PDF — pastes correctly
+- [ ] Delete saved PDF — removed from history, blob file deleted
+- [ ] Verify blob file exists in `Blobs/` for saved PDFs
+- [ ] Verify no blob file in `Application Support` for unsaved PDFs
+
+### PDF Blob Management
+
+- [ ] Clear Saved History removes PDF blobs
+- [ ] Clear All Data removes all blobs (PDF + image)
+- [ ] Delete individual saved PDF removes its blob file
+- [ ] Missing blob shows warning state, Copy/Paste disabled
+- [ ] Blob storage size reflects PDF + image usage in Preferences
+
+### PDF Size Limits
+
+- [ ] Copy oversized PDF (> 25 MB) — confirm skipped (falls back to text if available)
+- [ ] Save oversized PDF — confirm error message shown
+
+### Privacy Verification
+
+- [ ] Finder PDF file copy remains file reference, NOT PDF blob
+- [ ] No PDF text extraction or OCR performed
+- [ ] No PDF content indexing
+- [ ] No network activity
+- [ ] Current session PDF disappears after quit
+- [ ] Saved PDF persists only after explicit save
+- [ ] Clear All Data removes blob directory best-effort
+- [ ] No secure deletion claim
+
+### Regression Checks (Phase 14)
+
+- [ ] Plain text capture unchanged
+- [ ] URL capture unchanged
+- [ ] File reference capture unchanged
+- [ ] Rich text / HTML capture unchanged
+- [ ] Image capture unchanged
+- [ ] Shortcut customization persists
+- [ ] Star click save still works
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Clear All Data resets everything
+- [ ] 640 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+---
+
 ## Phase 13A — Image QA Hardening
 
 > **Phase 13A** hardens image capture through enhanced diagnostics, blob edge-case

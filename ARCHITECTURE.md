@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 13A
+## 0. Implemented through Phase 14
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -185,7 +185,60 @@ contradicts this checklist, this section is authoritative.
 - **No P0/P1 release-blocking bugs found.** P2 issues deferred to later phases.
 
 **Next recommended phase:**
-- **Phase 14: PDF capture** — after image QA is clean
+- **Phase 14A: PDF QA hardening** — after PDF capture is stable
+
+---
+
+## Phase 14 Implemented — PDF Capture
+
+**Status:** IMPLEMENTED.
+
+Phase 14 adds safe PDF clipboard capture for actual PDF pasteboard bytes
+while preserving the app's privacy and storage model.
+
+**What was implemented:**
+- PDF pasteboard detection (com.adobe.pdf, public.pdf).
+- PDF session entries stored in memory only.
+- Optional PDF thumbnail generation (first page, 256px max) via PDFKit.
+- Optional PDF page count metadata via PDFKit.
+- Copy/paste-back of PDF entries (com.adobe.pdf + public.pdf + [PDF] fallback).
+- Explicit-save PDF persistence using blob files + SwiftData metadata.
+- Blob storage shared with images (unified BlobStorageManager).
+- Clear Saved History and Clear All Data PDF blob cleanup.
+- Privacy/onboarding updated to disclose PDF capture.
+- Capture priority: fileReference > url > image > pdf > richText > html > plainText URL > plainText > none.
+- PDF size caps: 25 MB session, 25 MB saved.
+
+**What was NOT implemented:**
+- No arbitrary blob/unknown UTI capture.
+- No PDF file references treated as PDF content (Finder PDF copies remain file references).
+- No PDF text extraction.
+- No OCR.
+- No PDF content indexing.
+- No embedded resource inspection.
+- No PDF viewer or page navigation.
+- No full PDF editing.
+- No external resource loading from PDFs.
+
+**Files created:**
+- `Sources/.../PDFClipboardPayload.swift` — PDF payload model for session memory.
+- `Sources/.../PDFCaptureLimits.swift` — PDF size cap constants.
+- `Sources/.../PDFThumbnailer.swift` — PDFKit thumbnail/page-count generation.
+
+**Files modified:**
+- `PasteboardReader.swift` — `hasPDFType()`, `readPDFData()`, `PDFReadResult`.
+- `PasteboardAccessController.swift` — `hasPDFType()`, `safeReadPDF()`.
+- `ClipboardCapturePlanner.swift` — `.pdf` candidate, priority reordered.
+- `ClipboardNormalizer.swift` — `makePDFEntry()`, `computePDFHash()`.
+- `ClipboardMonitor.swift` — PDF read and capture pipeline.
+- `PasteboardWriter.swift` — `writePDF()`, `writePDFFallbackText()`.
+- `BlobStorageManager.swift` — `savePDF()` method.
+- `SavedHistoryEntry.swift` — `pdfPageCount` field, `.pdf` icon mapping.
+- `SavedHistoryStore.swift` — PDF blob-aware save/delete/clear, PDF size cap, search.
+- `QuickSwitcherView.swift` — PDF thumbnail display.
+- `SavedHistoryView.swift` — PDF rows with thumbnail, missing-file state.
+- `PasteboardDiagnostics.swift` — `hasPDF` field.
+- `OnboardingView.swift` — PDF capture privacy disclosure.
 
 ---
 

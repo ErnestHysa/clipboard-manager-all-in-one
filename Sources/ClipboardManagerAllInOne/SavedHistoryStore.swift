@@ -181,6 +181,44 @@ final class SavedHistoryStore: ObservableObject {
             } else {
                 blobMetadata = nil
             }
+        } else if kind == .pdf {
+            // Decode the PDFClipboardPayload to get PDF data and metadata
+            let payload: PDFClipboardPayload? = primaryItem?.representations.compactMap { rep -> PDFClipboardPayload? in
+                if case .data(let d) = rep.storage {
+                    if let p = try? JSONDecoder().decode(PDFClipboardPayload.self, from: d) {
+                        return p
+                    }
+                    // Fallback: treat raw data as PDF
+                    return PDFClipboardPayload(
+                        pasteboardType: rep.typeIdentifier,
+                        byteCount: d.count,
+                        originalData: d
+                    )
+                }
+                return nil
+            }.first
+
+            if let payload = payload {
+                // Enforce saved PDF size cap
+                guard payload.byteCount <= PDFCaptureLimits.maxSavedPDFBytes else {
+                    throw SavedHistoryError.pdfTooLarge(PDFCaptureLimits.formatBytes(payload.byteCount))
+                }
+                let hash = ClipboardNormalizer.computePDFHash(pdfData: payload.originalData)
+                do {
+                    blobMetadata = try BlobStorageManager.savePDF(
+                        data: payload.originalData,
+                        sha256: hash,
+                        thumbnailData: payload.thumbnailPNGData
+                    )
+                } catch {
+                    #if DEBUG
+                    print("[SavedHistoryStore] PDF blob save failed: \(error)")
+                    #endif
+                    throw SavedHistoryError.persistenceUnavailable
+                }
+            } else {
+                blobMetadata = nil
+            }
         } else {
             blobMetadata = nil
         }
@@ -230,6 +268,14 @@ final class SavedHistoryStore: ObservableObject {
                     }
                     return nil
                   }.first?.height)
+                : nil,
+            pdfPageCount: (kind == .pdf)
+                ? (primaryItem?.representations.compactMap { rep -> PDFClipboardPayload? in
+                    if case .data(let d) = rep.storage {
+                        return try? JSONDecoder().decode(PDFClipboardPayload.self, from: d)
+                    }
+                    return nil
+                  }.first?.pageCount)
                 : nil
         )
         context.insert(saved)
@@ -316,6 +362,10 @@ final class SavedHistoryStore: ObservableObject {
                 || (entry.sourceDisplayName?.lowercased().contains(lower) ?? false)
                 || (entry.urlString?.lowercased().contains(lower) ?? false)
                 || (entry.fileURLString?.lowercased().contains(lower) ?? false)
+                // Phase 14: PDF entries match "pdf" and blob kind/UTI
+                || (entry.kind == .pdf && "pdf".contains(lower))
+                || (entry.blobKindRaw?.lowercased().contains(lower) ?? false)
+                || (entry.blobUTI?.lowercased().contains(lower) ?? false)
         }
     }
 
@@ -365,6 +415,7 @@ final class SavedHistoryStore: ObservableObject {
 enum SavedHistoryError: LocalizedError {
     case persistenceUnavailable
     case imageTooLarge(String)
+    case pdfTooLarge(String)
 
     var errorDescription: String? {
         switch self {
@@ -372,6 +423,8 @@ enum SavedHistoryError: LocalizedError {
             return "Saved History is unavailable. The app is running in memory-only mode."
         case .imageTooLarge(let size):
             return "Image is too large to save (\(size)). Maximum saved image size is \(ImageCaptureLimits.formatBytes(ImageCaptureLimits.maxSavedImageBytes))."
+        case .pdfTooLarge(let size):
+            return "PDF is too large to save (\(size)). Maximum saved PDF size is \(PDFCaptureLimits.formatBytes(PDFCaptureLimits.maxSavedPDFBytes))."
         }
     }
 }

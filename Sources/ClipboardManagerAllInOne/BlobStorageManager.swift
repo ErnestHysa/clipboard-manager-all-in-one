@@ -115,6 +115,49 @@ enum BlobStorageManager {
         )
     }
 
+    /// Save PDF data as a blob file and generate a metadata record.
+    ///
+    /// - Parameters:
+    ///   - data: Raw PDF data.
+    ///   - sha256: SHA-256 hash of the PDF data (for dedup).
+    ///   - thumbnailData: Optional PNG thumbnail data.
+    /// - Returns: Blob metadata with relative paths.
+    /// - Throws: If directory creation or file write fails.
+    static func savePDF(
+        data: Data,
+        sha256: String,
+        thumbnailData: Data? = nil
+    ) throws -> StoredBlobMetadata {
+        try ensureDirectory()
+
+        let blobID = UUID()
+        let fileExtension = "pdf"
+        let fileName = "\(blobID.uuidString).\(fileExtension)"
+        let blobURL = blobsDirectoryURL.appendingPathComponent(fileName)
+
+        // Write blob atomically
+        try data.write(to: blobURL, options: .atomic)
+
+        // Write thumbnail if provided
+        var thumbnailRelativePath: String? = nil
+        if let thumbData = thumbnailData {
+            let thumbFileName = "\(blobID.uuidString)_thumb.png"
+            let thumbURL = blobsDirectoryURL.appendingPathComponent(thumbFileName)
+            try thumbData.write(to: thumbURL, options: .atomic)
+            thumbnailRelativePath = thumbFileName
+        }
+
+        return StoredBlobMetadata(
+            blobID: blobID,
+            kindRaw: "pdf",
+            uti: "com.adobe.pdf",
+            byteCount: data.count,
+            sha256: sha256,
+            relativePath: fileName,
+            thumbnailRelativePath: thumbnailRelativePath
+        )
+    }
+
     // MARK: - Read
 
     /// Read blob data from a relative file path.

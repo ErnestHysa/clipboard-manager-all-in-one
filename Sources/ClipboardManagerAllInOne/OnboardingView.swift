@@ -82,7 +82,15 @@ struct OnboardingView: View {
         \u{2022} the app does not fetch external resources referenced by HTML
         \u{2022} the app does not execute scripts
         \u{2022} no OCR or image analysis is performed
-        \u{2022} no PDFs, or arbitrary blob data are captured
+        \u{2022} captures PDF data copied as PDFs from Preview, browsers, \
+        and other apps
+        \u{2022} Finder PDF file copies remain file references, not \
+        file-content capture
+        \u{2022} current session PDFs are memory-only
+        \u{2022} saved PDFs are written to local blob files, not embedded \
+        in the database
+        \u{2022} no PDF text extraction or content indexing
+        \u{2022} no arbitrary blob data is captured
         \u{2022} current session is memory-only and clears when the app quits
         \u{2022} current session images are held in memory only
         \u{2022} saved items are stored locally on disk only when you explicitly \
