@@ -4,12 +4,20 @@ import Foundation
 ///
 /// All fields are pre-computed so the struct is safe to pass across the main
 /// actor without additional file-system access.
+///
+/// Phase 13: includes blob directory size alongside SwiftData store size.
 struct StorageStatus: Equatable {
     let applicationSupportURL: URL
     let savedHistoryStoreURL: URL
     let savedHistoryStoreExists: Bool
     let savedHistorySizeBytes: Int64
     let formattedSavedHistorySize: String
+    /// Phase 13: blob directory size in bytes.
+    let blobDirectorySizeBytes: Int64
+    let formattedBlobDirectorySize: String
+    /// Phase 13: combined total (store + blobs).
+    let totalStorageSizeBytes: Int64
+    let formattedTotalStorageSize: String
 }
 
 /// Pure-logic storage inspection utilities.
@@ -88,12 +96,21 @@ enum StorageInspector {
         let exists = FileManager.default.fileExists(atPath: storeURL.path)
         let size = fileSize(at: storeURL)
 
+        // Phase 13: blob directory sizing
+        let blobURL = applicationSupportURL.appendingPathComponent("Blobs", isDirectory: true)
+        let blobSize = directorySize(at: blobURL)
+        let totalSize = size + blobSize
+
         return StorageStatus(
             applicationSupportURL: applicationSupportURL,
             savedHistoryStoreURL: storeURL,
             savedHistoryStoreExists: exists,
             savedHistorySizeBytes: size,
-            formattedSavedHistorySize: formatBytes(size)
+            formattedSavedHistorySize: formatBytes(size),
+            blobDirectorySizeBytes: blobSize,
+            formattedBlobDirectorySize: formatBytes(blobSize),
+            totalStorageSizeBytes: totalSize,
+            formattedTotalStorageSize: formatBytes(totalSize)
         )
     }
 

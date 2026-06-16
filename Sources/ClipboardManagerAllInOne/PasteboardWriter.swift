@@ -3,7 +3,7 @@ import Foundation
 
 /// Writes clipboard entries back to NSPasteboard.general for copy-back behavior.
 ///
-/// Phase 10: writes text, URL, file reference, RTF, and HTML types
+/// Phase 13: writes text, URL, file reference, RTF, HTML, and image types
 /// depending on the entry kind.
 @MainActor
 final class PasteboardWriter {
@@ -30,6 +30,8 @@ final class PasteboardWriter {
             return writeURL(from: entry)
         case .fileReference:
             return writeFileReference(from: entry)
+        case .image:
+            return writeImage(from: entry)
         case .richText:
             return writeRichText(from: entry)
         case .html:
@@ -166,6 +168,74 @@ final class PasteboardWriter {
         let text = primaryText(from: entry) ?? ""
         pasteboard.setString(text, forType: .string)
 
+        return pasteboard.changeCount
+    }
+
+    /// Write an image entry to the pasteboard.
+    ///
+    /// For session entries: writes the original image data from the stored
+    /// ImageClipboardPayload in the representation.
+    ///
+    /// Also writes a plain text fallback "[Image]" so that target apps that
+    /// don't accept images still get something useful.
+    func writeImage(from entry: ClipboardEntry) -> Int? {
+        // Extract image data from the payload stored in the representation
+        guard let primaryItem = entry.items.first else { return nil }
+
+        let imagePayload: ImageClipboardPayload? = primaryItem.representations.compactMap { rep -> ImageClipboardPayload? in
+            if case .data(let d) = rep.storage {
+                // Try decoding as ImageClipboardPayload first
+                if let payload = try? JSONDecoder().decode(ImageClipboardPayload.self, from: d) {
+                    return payload
+                }
+                // Fallback: raw image data
+                return ImageClipboardPayload(
+                    preferredUTI: rep.typeIdentifier,
+                    byteCount: d.count,
+                    originalData: d
+                )
+            }
+            return nil
+        }.first
+
+        guard let payload = imagePayload else {
+            // Fall back to plain text "[Image]" if no image data found
+            return writeImageFallbackText(from: entry)
+        }
+
+        pasteboard.clearContents()
+
+        // Write the image using appropriate pasteboard type
+        let imageUTI = payload.preferredUTI
+        let pbType = NSPasteboard.PasteboardType(rawValue: imageUTI)
+        pasteboard.setData(payload.originalData, forType: pbType)
+
+        // Always write TIFF as a universal fallback (max compatibility).
+        // NSImage can produce TIFF from any supported image format,
+        // and TIFF is the universal image interchange format on macOS.
+        if imageUTI != "public.tiff",
+           let image = NSImage(data: payload.originalData),
+           let tiffData = image.tiffRepresentation {
+            pasteboard.setData(tiffData, forType: .tiff)
+        }
+
+        // Plain text fallback: "[Image]" or "[Image — 800×600]"
+        let textFallback: String
+        if let dimStr = payload.dimensionsString {
+            textFallback = "[Image — \(dimStr)]"
+        } else {
+            textFallback = "[Image]"
+        }
+        pasteboard.setString(textFallback, forType: .string)
+
+        return pasteboard.changeCount
+    }
+
+    /// Fallback: write "[Image]" text when no image data is available
+    /// (e.g. saved history entry with missing blob file).
+    func writeImageFallbackText(from entry: ClipboardEntry) -> Int? {
+        pasteboard.clearContents()
+        pasteboard.setString("[Image]", forType: .string)
         return pasteboard.changeCount
     }
 

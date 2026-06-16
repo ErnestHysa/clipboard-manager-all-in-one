@@ -614,6 +614,9 @@ final class AppCoordinator {
                 #endif
             }
         }
+
+        // Phase 13: Delete all blob files (best-effort).
+        BlobStorageManager.deleteAllBlobs()
         sessionStore.clearAllSavedMarkers()
 
         // Reset onboarding / privacy acknowledgement.

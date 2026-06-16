@@ -323,11 +323,22 @@ private struct QuickSwitcherRow: View {
 
     private var rowContent: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: entry.preview.iconName)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
-                .padding(.top, 2)
+            // Phase 13: show thumbnail for image entries, SF Symbol for others
+            if entry.preview.iconName == "photo",
+               let imageData = extractThumbnailData(from: entry) {
+                SwiftUI.Image(nsImage: NSImage(data: imageData) ?? NSImage())
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 20, height: 20)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .padding(.top, 2)
+            } else {
+                Image(systemName: entry.preview.iconName)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .padding(.top, 2)
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.preview.title)
@@ -365,6 +376,20 @@ private struct QuickSwitcherRow: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    /// Extract thumbnail PNG data from an image entry's ImageClipboardPayload.
+    private func extractThumbnailData(from entry: ClipboardEntry) -> Data? {
+        guard let primaryItem = entry.items.first,
+              primaryItem.preferredKind == .image else { return nil }
+        for rep in primaryItem.representations {
+            if case .data(let d) = rep.storage {
+                if let payload = try? JSONDecoder().decode(ImageClipboardPayload.self, from: d) {
+                    return payload.thumbnailPNGData
+                }
+            }
+        }
+        return nil
     }
 
     private var primaryActionHint: String {

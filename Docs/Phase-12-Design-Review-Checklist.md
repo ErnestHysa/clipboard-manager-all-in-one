@@ -1,6 +1,6 @@
 # Phase 12 Design Review Checklist — Image / PDF / Blob Capture
 
-**Status:** Design-only — no runtime implementation
+**Status:** REVIEWED — Phase 13 implementation completed
 **Date:** June 16, 2026
 
 ---
@@ -8,6 +8,23 @@
 Use this checklist to review the Phase 12 design proposal before any
 implementation begins. All items should be explicitly checked by a
 reviewer.
+
+---
+
+## Phase 13 Implementation Decisions
+
+- ✅ Phase 13 implements image capture only (TIFF, PNG, JPEG)
+- ❌ PDF capture deferred to Phase 14
+- ❌ Arbitrary blob capture deferred past v1
+- ✅ File-based blob storage (Option B) + SwiftData metadata
+- ✅ Original image Data never stored in SwiftData
+- ✅ 10 MB session cap, 25 MB saved cap, 250 MB blob warning
+- ✅ Thumbnail generation via NSImage (256px max, PNG output)
+- ✅ Pasteback: original UTI + TIFF fallback
+- ✅ No OCR, no image analysis, no EXIF extraction beyond dimensions
+- ✅ Explicit save only for image persistence
+- ✅ Clear All Data deletes Blobs/ directory
+- ✅ Privacy/onboarding/docs updated
 
 ---
 

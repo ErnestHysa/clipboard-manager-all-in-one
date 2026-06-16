@@ -10,6 +10,8 @@ enum ClipboardCaptureCandidate: Equatable {
     case richText(rtfData: Data, plainText: String, htmlData: Data?)
     /// HTML with extracted plain text.
     case html(htmlData: Data, plainText: String)
+    /// Image data with known UTI.
+    case image(data: Data, uti: String)
     /// Plain text — any text that is not a URL.
     case plainText(String)
     /// Nothing usable on the pasteboard.
@@ -24,11 +26,16 @@ enum ClipboardCaptureCandidate: Equatable {
 ///    Finder copies of files can include URL-like strings; file references
 ///    outrank URL detection to avoid misclassifying Finder copies as URLs.
 /// 2. URL — pasteboard URL type (explicit URL type takes priority).
-/// 3. Rich text / RTF — when RTF data is present and plain text can be extracted.
-/// 4. HTML — when HTML data is present and plain text can be extracted.
-/// 5. Plain text that validates as URL — plain text detected as http(s) URL.
-/// 6. Plain text — any readable text.
-/// 7. None — no supported content.
+/// 3. Image — when known image data exists and is within the session cap.
+/// 4. Rich text / RTF — when RTF data is present and plain text can be extracted.
+/// 5. HTML — when HTML data is present and plain text can be extracted.
+/// 6. Plain text that validates as URL — plain text detected as http(s) URL.
+/// 7. Plain text — any readable text.
+/// 8. None — no supported content.
+///
+/// Phase 13 note: image is placed after URL but before formatted text so
+/// that explicit URLs on the pasteboard outrank image data, but image bytes
+/// outrank RTF/HTML text representations.
 ///
 /// This is intentionally a pure function with no AppKit or NSPasteboard
 /// dependencies, so it can be unit-tested exhaustively.
@@ -43,6 +50,8 @@ enum ClipboardCapturePlanner {
     /// - Parameters:
     ///   - fileURLs: File URL strings read from the pasteboard (nil = none available).
     ///   - url: URL string read from the pasteboard URL type (nil = none).
+    ///   - imageData: Image data read from the pasteboard (nil = none).
+    ///   - imageUTI: UTI of the image data (nil if no image).
     ///   - rtfData: RTF data read from the pasteboard (nil = none).
     ///   - htmlData: HTML data read from the pasteboard (nil = none).
     ///   - plainText: Plain text string read from the pasteboard (nil = none).
@@ -52,6 +61,8 @@ enum ClipboardCapturePlanner {
     static func chooseCandidate(
         fileURLs: [String]?,
         url: String?,
+        imageData: Data? = nil,
+        imageUTI: String? = nil,
         rtfData: Data? = nil,
         htmlData: Data? = nil,
         plainText: String?,
@@ -67,12 +78,18 @@ enum ClipboardCapturePlanner {
             return .url(url)
         }
 
+        // Priority 3: image if within session cap
+        if let imgData = imageData, let uti = imageUTI, !imgData.isEmpty,
+           imgData.count <= ImageCaptureLimits.maxSessionImageBytes {
+            return .image(data: imgData, uti: uti)
+        }
+
         // Extract plain text for RTF/HTML processing
         let extracted = plainText.flatMap { t in
             t.trimmingCharacters(in: .whitespacesAndNewlines)
         }.flatMap { t in t.isEmpty ? nil : t }
 
-        // Priority 3: Rich text / RTF
+        // Priority 4: Rich text / RTF
         if let rtf = rtfData, !rtf.isEmpty, rtf.count <= maxFormattedDataSize {
             // Try to extract plain text from RTF — must succeed on its own;
             // invalid RTF data falls through to HTML/plain text.
@@ -90,7 +107,7 @@ enum ClipboardCapturePlanner {
             }
         }
 
-        // Priority 4: HTML
+        // Priority 5: HTML
         if let html = htmlData, !html.isEmpty, html.count <= maxFormattedDataSize {
             // Try to extract plain text from HTML
             let htmlPlain = FormattedTextExtractor.plainTextFromHTML(html) ?? extracted
@@ -106,7 +123,7 @@ enum ClipboardCapturePlanner {
             }
         }
 
-        // Priority 5 & 6: plain text — detect if it's a URL, otherwise plain text
+        // Priority 6 & 7: plain text — detect if it's a URL, otherwise plain text
         if let text = extracted {
             if let detectedURL = urlDetector(text) {
                 return .url(detectedURL)

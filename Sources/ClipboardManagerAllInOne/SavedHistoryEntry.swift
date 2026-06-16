@@ -3,10 +3,12 @@ import SwiftData
 
 /// SwiftData model for a single explicitly-saved clipboard entry.
 ///
-/// Phase 10 adds rich text and HTML data alongside plain text.
-/// This model deliberately has no blob, image, PDF, collection, tag,
-/// or favorite fields. Those can be added in a later phase once the
-/// storage surface is proven.
+/// Phase 13 adds image blob metadata alongside existing text/URL/file/RTF/HTML
+/// fields. Original image Data is NEVER stored in SwiftData — only metadata
+/// references to blob files managed by BlobStorageManager.
+///
+/// This model deliberately has no PDF, collection, tag, or favorite fields.
+/// Those can be added in a later phase once the storage surface is proven.
 ///
 /// Persistence is explicit-save only: no clipboard capture writes to disk
 /// automatically. A record is created here only when the user explicitly
@@ -36,6 +38,26 @@ final class SavedHistoryEntry {
     var richTextData: Data?
     /// For richText or html items: the HTML data.
     var htmlData: Data?
+
+    // Phase 13: image blob metadata (no original Data stored in SwiftData)
+    /// UUID of the blob in BlobStorageManager.
+    var blobIDRaw: String?
+    /// Raw ClipboardKind value for the blob type ("image").
+    var blobKindRaw: String?
+    /// UTI of the blob (e.g. "public.png").
+    var blobUTI: String?
+    /// Byte count of the blob file.
+    var blobByteCount: Int?
+    /// SHA-256 hash of the blob data.
+    var blobSHA256: String?
+    /// Relative path of the blob file within Blobs/ directory.
+    var blobRelativePath: String?
+    /// Relative path of the thumbnail file, if available.
+    var thumbnailRelativePath: String?
+    /// Image width in pixels, if available.
+    var imageWidth: Int?
+    /// Image height in pixels, if available.
+    var imageHeight: Int?
 
     /// Convenience: split fileURLString into individual file URL strings.
     /// Returns an empty array when fileURLString is nil.
@@ -68,6 +90,7 @@ final class SavedHistoryEntry {
         case .fileReference: return "doc"
         case .richText:     return "doc.richtext"
         case .html:         return "doc.richtext"
+        case .image:        return "photo"
         default:            return "text.alignleft"
         }
     }
@@ -85,7 +108,16 @@ final class SavedHistoryEntry {
         urlString: String? = nil,
         fileURLString: String? = nil,
         richTextData: Data? = nil,
-        htmlData: Data? = nil
+        htmlData: Data? = nil,
+        blobIDRaw: String? = nil,
+        blobKindRaw: String? = nil,
+        blobUTI: String? = nil,
+        blobByteCount: Int? = nil,
+        blobSHA256: String? = nil,
+        blobRelativePath: String? = nil,
+        thumbnailRelativePath: String? = nil,
+        imageWidth: Int? = nil,
+        imageHeight: Int? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
@@ -100,5 +132,14 @@ final class SavedHistoryEntry {
         self.fileURLString = fileURLString
         self.richTextData = richTextData
         self.htmlData = htmlData
+        self.blobIDRaw = blobIDRaw
+        self.blobKindRaw = blobKindRaw
+        self.blobUTI = blobUTI
+        self.blobByteCount = blobByteCount
+        self.blobSHA256 = blobSHA256
+        self.blobRelativePath = blobRelativePath
+        self.thumbnailRelativePath = thumbnailRelativePath
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
     }
 }

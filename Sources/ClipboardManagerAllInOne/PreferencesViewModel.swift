@@ -26,6 +26,8 @@ final class PreferencesViewModel: ObservableObject {
     @Published var axDiagnostic: AccessibilityDiagnosticSnapshot
     @Published var savedCount: Int
     @Published var savedStorageSize: String
+    @Published var blobStorageSize: String
+    @Published var totalStorageSize: String
     @Published var savedHistoryAvailable: Bool
     @Published var savedHistoryStorePath: String
     @Published var sessionHistoryLimit: Int
@@ -100,6 +102,8 @@ final class PreferencesViewModel: ObservableObject {
 
         let status = storageStatusProvider()
         self.savedStorageSize = status.formattedSavedHistorySize
+        self.blobStorageSize = status.formattedBlobDirectorySize
+        self.totalStorageSize = status.formattedTotalStorageSize
         self.savedHistoryStorePath = status.savedHistoryStoreURL.path
     }
 
@@ -125,6 +129,8 @@ final class PreferencesViewModel: ObservableObject {
 
         let status = storageStatusProvider()
         savedStorageSize = status.formattedSavedHistorySize
+        blobStorageSize = status.formattedBlobDirectorySize
+        totalStorageSize = status.formattedTotalStorageSize
         savedHistoryStorePath = status.savedHistoryStoreURL.path
     }
 
@@ -273,6 +279,24 @@ final class PreferencesViewModel: ObservableObject {
     /// Storage size label, or "unavailable".
     var savedStorageLabel: String {
         savedHistoryAvailable ? savedStorageSize : "Unavailable"
+    }
+
+    /// Blob storage size label (separate from SwiftData store).
+    var blobStorageLabel: String {
+        savedHistoryAvailable ? blobStorageSize : "Unavailable"
+    }
+
+    /// Combined storage label (store + blobs).
+    var totalStorageLabel: String {
+        savedHistoryAvailable ? totalStorageSize : "Unavailable"
+    }
+
+    /// Whether blob storage exceeds warning threshold.
+    var blobStorageWarning: String? {
+        guard savedHistoryAvailable else { return nil }
+        let status = storageStatusProvider()
+        guard status.blobDirectorySizeBytes > Int64(ImageCaptureLimits.savedBlobWarningBytes) else { return nil }
+        return "Saved blob storage is using \(status.formattedBlobDirectorySize). Review Saved History to free space."
     }
 
     // MARK: - Accessibility diagnostic (Phase 8B)

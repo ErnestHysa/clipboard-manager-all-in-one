@@ -159,22 +159,33 @@ final class ClipboardMonitor {
 
     /// Read a ClipboardEntry from the pasteboard.
     ///
-    /// Reads all available content types (file URLs, URL, RTF, HTML, plain text),
-    /// then delegates to ClipboardCapturePlanner for priority ordering.
+    /// Reads all available content types (file URLs, URL, image, RTF, HTML,
+    /// plain text), then delegates to ClipboardCapturePlanner for priority ordering.
     /// This makes capture priority testable in isolation.
     ///
     /// Priority (via ClipboardCapturePlanner):
     /// 1. fileReference if explicit file URLs exist
     /// 2. url if pasteboard URL type
-    /// 3. richText if RTF data present with extractable plain text
-    /// 4. html if HTML data present with extractable plain text
-    /// 5. url if plain text detected as URL
-    /// 6. plainText
-    /// 7. none
+    /// 3. image if known image data exists and is within session cap
+    /// 4. richText if RTF data present with extractable plain text
+    /// 5. html if HTML data present with extractable plain text
+    /// 6. url if plain text detected as URL
+    /// 7. plainText
+    /// 8. none
     private func readEntry(source: ClipboardSource, markers: PasteboardMarkers) -> ClipboardEntry? {
         // Read all available content types without priority filtering
         let fileURLs = accessController.safeReadFileURLs()
         let urlString = accessController.safeReadURL()
+
+        // Only read image data if image type is detected (avoid unnecessary
+        // large data reads when no image is present).
+        let imageResult: ImageReadResult?
+        if accessController.hasImageType() {
+            imageResult = accessController.safeReadImage()
+        } else {
+            imageResult = nil
+        }
+
         let rtfData = accessController.safeReadRTF()
         let htmlData = accessController.safeReadHTML()
         let plainText = accessController.safeReadPlainText()
@@ -183,6 +194,8 @@ final class ClipboardMonitor {
         let candidate = ClipboardCapturePlanner.chooseCandidate(
             fileURLs: fileURLs,
             url: urlString,
+            imageData: imageResult?.data,
+            imageUTI: imageResult?.uti,
             rtfData: rtfData,
             htmlData: htmlData,
             plainText: plainText
@@ -201,6 +214,15 @@ final class ClipboardMonitor {
             return normalizer.makeURLEntry(
                 urlString: url,
                 plainText: plainText,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+
+        case .image(let data, let uti):
+            return normalizer.makeImageEntry(
+                imageData: data,
+                uti: uti,
                 source: source,
                 markers: markers,
                 changeCount: lastChangeCount

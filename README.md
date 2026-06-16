@@ -2,7 +2,7 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha candidate (Phase 11A). All capture types (plain text, URL, file reference, rich text, HTML) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available. 488 tests pass.
+**Current app status:** Alpha 0.2.0 (Phase 13). All capture types (plain text, URL, file reference, rich text, HTML, images) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
 
 **Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
@@ -39,11 +39,12 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 11)
+## Current Scope (Phase 13)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
-- Plain text, URL, file-reference, rich text, and HTML clipboard capture via `NSPasteboard.general.changeCount` polling
-- Capture priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text > none
+- Plain text, URL, file-reference, rich text, HTML, and image clipboard capture via `NSPasteboard.general.changeCount` polling
+- Image capture: TIFF, PNG, JPEG pasteboard types. No PDF, GIF, HEIC, BMP, or arbitrary blobs.
+- Capture priority: file references > URL type > image > rich text/RTF > HTML > plain text URL > plain text > none
 - Rich text and HTML are alternative text representations — same copied content with formatting is one entry, not two
 - 1 MB safety cap for formatted data (oversized RTF/HTML falls back to plain text)
 - Plain-text extraction from RTF/HTML via NSAttributedString + conservative HTML fallback (no scripts, no images, no network)
@@ -69,7 +70,12 @@ swift build
 - Pause/resume capture
 - Clear current session / clear saved history
 - Clear All Data (resets session, saved history, exclusions, paste mode, onboarding)
-- Storage status in Saved History window footer (item count + disk size)
+- Image session entries are memory-only; saved images use file-based blob storage outside SwiftData
+- Blob files stored at ~/Library/Application Support/com.local.clipboard-manager-all-in-one/Blobs/
+- Thumbnail generation (256px max) for image preview in Quick Switcher and Saved History
+- Image pasteback with original UTI + TIFF fallback for max compatibility
+- Size caps: 10 MB session, 25 MB saved, 250 MB blob storage warning
+- Storage status in Saved History window footer (item count + disk size + blob storage)
 - Saved history size warning at 1000 items (non-blocking, no auto-prune)
 - SwiftData failure surface: "Saved History Unavailable" when store cannot initialize
 - Deduplication (same text copied twice is not added twice)
@@ -142,7 +148,11 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 ## Not Implemented Yet (Deferred)
 
-- Image / PDF / blob capture (**design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`** — no runtime implementation)
+- PDF / arbitrary blob capture
+- GIF, HEIC, BMP image format support
+- OCR or image analysis
+- Full image viewer
+- EXIF metadata extraction
 - File contents reading
 - Webpage title fetching
 - Collections, tags, favorites, iCloud sync
@@ -157,37 +167,40 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 ## Supported Capture Types
 
-Phase 11 supports five capture types with priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text.
+Phase 13 supports six capture types with priority: file references > URL type > image > rich text/RTF > HTML > plain text URL > plain text.
 
 | Kind | Icon | Capture Source | Storage |
 |---|---|---|---|
 | **Plain text** | `text.alignleft` | `public.utf8-plain-text`, `.string` | Full text in memory + saved history |
 | **URL** | `link` | `.URL` pasteboard type, or text detected as http/https URL | URL string + string fallback in memory + saved history. Host shown as title, full URL as subtitle. |
 | **File reference** | `doc` / `folder` / `doc.on.doc` | `.fileURL` pasteboard type (Finder copy) | File URL paths only — no file contents read or stored. Single files show filename + parent path. Multiple files show "N file references" + first filename. Stored as newline-separated URLs. |
+| **Image** | `photo` | TIFF, PNG, JPEG pasteboard types | Original image data in memory (session). Saved images use file-based blob storage outside SwiftData. Thumbnail generated for preview. 10 MB session cap, 25 MB saved cap. TIFF fallback on pasteback. |
 | **Rich text (RTF)** | `doc.richtext` | `.rtf` pasteboard type | RTF data + plain text fallback in memory + saved history. "Rich Text" subtitle. 1 MB cap. |
 | **HTML** | `doc.richtext` | `.html` pasteboard type | HTML data + plain text fallback in memory + saved history. "HTML" subtitle. 1 MB cap. |
 
-**Not supported:** images, PDFs, blobs, colors, raw UTIs, webpage titles, or file contents. No network requests are made to fetch URL metadata, page titles, or HTML external resources. Naked domains (without http:// prefix) remain plain text. Rich text/HTML preview in Quick Switcher is plain text only. Formatting preservation on paste depends on target app support.
-
-> **Image/PDF/blob capture status:** A design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`. No image, PDF, or blob capture is implemented at runtime. This alpha supports only plain text, URLs, file references, rich text, and HTML.
+**Not supported:** PDFs, GIF, HEIC, BMP, arbitrary blobs, colors, raw UTIs, webpage titles, or file contents. No OCR or image analysis is performed. No network requests are made to fetch URL metadata, page titles, or HTML external resources. Finder image file copies remain file references — not image blob capture. Naked domains (without http:// prefix) remain plain text. Rich text/HTML preview in Quick Switcher is plain text only. Formatting preservation on paste depends on target app support.
 
 ## Privacy
 
 - Your clipboard history stays on your Mac.
 - Nothing is sent to a server. No analytics, telemetry, cloud sync, or advertising code.
 - Text clipboard contents are captured only after you acknowledge the privacy notice.
-- The current session is memory-only. Quitting the app clears it completely.
+- The current session is memory-only. Quitting the app clears it completely. Current session images are held in memory only.
 - Saved history is persistent and stored locally on disk. Only items you explicitly save are persisted.
-- Saved history is stored at ~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store
+- Saved images are written to local blob files, not embedded in the database.
+- Saved blobs are stored at ~/Library/Application Support/com.local.clipboard-manager-all-in-one/Blobs/
+- Saved history metadata is stored at ~/Library/Application Support/com.local.clipboard-manager-all-in-one/SavedHistory.store
 - Saved history is not encrypted beyond normal macOS account / FileVault protection.
-- Clear Saved History deletes saved records, but secure deletion is not guaranteed.
-- Clear All Data resets app settings and saved records, but does not guarantee forensic secure wipe.
+- No OCR or image analysis is performed on captured images.
+- Clear Saved History deletes saved records and blob files, but secure deletion is not guaranteed.
+- Clear All Data resets app settings, saved records, and deletes blob files, but does not guarantee forensic secure wipe.
 - Excluded apps are skipped before clipboard contents are read.
 - Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
 - No networking code exists in the codebase.
 - URLs are not fetched — no page titles, no web requests, no internet access.
 - File references store paths/URLs only — no file contents are read or stored.
-- Saved history supports text, URL, and file-reference metadata (kind-aware persistence).
+- Finder image file copies remain file references — not image blob capture.
+- Saved history supports text, URL, file-reference, rich text, HTML, and image metadata (kind-aware persistence).
 
 ## Preferences
 
@@ -424,9 +437,9 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 
 ### Current limitations
 
-- Text, URL, file-reference, rich text, and HTML capture only (no images, PDFs, or arbitrary blobs)
-- **Image/PDF/blob capture is not implemented.** A design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`.
-- No image, PDF, or blob capture
+- Image capture supports TIFF, PNG, and JPEG only (no PDF, GIF, HEIC, BMP, or arbitrary blobs)
+- No PDF capture
+- No OCR or image analysis
 - No file contents reading
 - No webpage metadata fetching (URLs are not fetched — no network requests)
 - No external resource loading from HTML

@@ -216,7 +216,9 @@ struct PreferencesView: View {
     private var savedHistorySection: some View {
         sectionContainer(title: "Saved History") {
             row(label: "Saved items", value: viewModel.savedCountLabel)
-            row(label: "Storage size", value: viewModel.savedStorageLabel)
+            row(label: "Metadata store", value: viewModel.savedStorageLabel)
+            row(label: "Saved blobs", value: viewModel.blobStorageLabel)
+            row(label: "Total on disk", value: viewModel.totalStorageLabel)
             Label(viewModel.savedHistoryThresholdLabel, systemImage: "exclamationmark.bubble")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -249,8 +251,11 @@ struct PreferencesView: View {
         sectionContainer(title: "Privacy") {
             VStack(alignment: .leading, spacing: 6) {
                 privacyBullet("Current session is memory-only and clears on quit.")
+                privacyBullet("Current session images are held in memory only.")
                 privacyBullet("Saved history is explicit-save only.")
+                privacyBullet("Saved images are stored as blob files, not in the database.")
                 privacyBullet("Saved history is stored locally on disk.")
+                privacyBullet("No OCR or image analysis is performed.")
                 privacyBullet("No networking, analytics, or telemetry.")
                 privacyBullet("No secure deletion guarantee.")
             }

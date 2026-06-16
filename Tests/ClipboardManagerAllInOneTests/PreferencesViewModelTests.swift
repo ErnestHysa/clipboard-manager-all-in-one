@@ -36,15 +36,21 @@ final class PreferencesViewModelTests: XCTestCase {
             axDiagnosticProvider: { axDiagnostic ?? defaultDiagnostic },
             loginItemEnabledProvider: { launchAtLoginEnabled },
             loginItemSetter: { _ in },          // no-op setter for tests
-            storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
-            }
+            storageStatusProvider: { self.makeStorageStatus() }
+        )
+    }
+
+    private func makeStorageStatus() -> StorageStatus {
+        StorageStatus(
+            applicationSupportURL: URL(fileURLWithPath: "/tmp"),
+            savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
+            savedHistoryStoreExists: false,
+            savedHistorySizeBytes: 0,
+            formattedSavedHistorySize: "0 B",
+            blobDirectorySizeBytes: 0,
+            formattedBlobDirectorySize: "0 B",
+            totalStorageSizeBytes: 0,
+            formattedTotalStorageSize: "0 B"
         )
     }
 
@@ -246,13 +252,7 @@ final class PreferencesViewModelTests: XCTestCase {
             loginItemEnabledProvider: { registered },
             loginItemSetter: { enabled in registered = enabled },
             storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
+                self.makeStorageStatus()
             }
         )
 
@@ -272,15 +272,7 @@ final class PreferencesViewModelTests: XCTestCase {
             axTrustedProvider: { false },
             loginItemEnabledProvider: { false },
             loginItemSetter: { _ in throw LoginItemError.registrationFailed("not recognized") },
-            storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
-            }
+            storageStatusProvider: { self.makeStorageStatus() }
         )
 
         vm.setLaunchAtLogin(true)
@@ -413,15 +405,7 @@ final class PreferencesViewModelTests: XCTestCase {
             axDiagnosticProvider: { snapshot },
             loginItemEnabledProvider: { false },
             loginItemSetter: { _ in },
-            storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
-            }
+            storageStatusProvider: { self.makeStorageStatus() }
         )
 
         XCTAssertFalse(vm.axTrusted)
@@ -564,15 +548,7 @@ final class PreferencesViewModelTests: XCTestCase {
             axDiagnosticProvider: { snapshot },
             loginItemEnabledProvider: { false },
             loginItemSetter: { _ in },
-            storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
-            }
+            storageStatusProvider: { self.makeStorageStatus() }
         )
         XCTAssertFalse(vm.axTrusted)
         XCTAssertEqual(vm.signingLabel, "Apple Development") // from snapshot

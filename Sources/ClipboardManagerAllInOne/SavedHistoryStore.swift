@@ -7,8 +7,9 @@ import Combine
 /// Persistence is opt-in only. No clipboard capture writes here automatically.
 /// A record is created only when the user explicitly saves an item.
 ///
-/// Phase 10: supports plain text, URL, file-reference, rich text, and HTML
-/// entries with kind-aware metadata.
+/// Phase 13: supports plain text, URL, file-reference, rich text, HTML, and
+/// image entries with kind-aware metadata. Image blob data is stored in
+/// BlobStorageManager (file-based), not in SwiftData.
 ///
 /// If SwiftData initialization fails at launch, the store enters an
 /// `unavailable` state: all mutating operations throw, `isSaved` returns
@@ -137,6 +138,53 @@ final class SavedHistoryStore: ObservableObject {
             }.first
         }()
 
+        // Extract image blob metadata for image entries
+        let blobMetadata: StoredBlobMetadata?
+        if kind == .image {
+            // Decode the ImageClipboardPayload to get image data and metadata
+            let payload: ImageClipboardPayload? = primaryItem?.representations.compactMap { rep -> ImageClipboardPayload? in
+                if case .data(let d) = rep.storage {
+                    if let p = try? JSONDecoder().decode(ImageClipboardPayload.self, from: d) {
+                        return p
+                    }
+                    // Fallback: treat raw data as image
+                    return ImageClipboardPayload(
+                        preferredUTI: rep.typeIdentifier,
+                        byteCount: d.count,
+                        originalData: d
+                    )
+                }
+                return nil
+            }.first
+
+            if let payload = payload {
+                // Enforce saved image size cap
+                guard payload.byteCount <= ImageCaptureLimits.maxSavedImageBytes else {
+                    throw SavedHistoryError.imageTooLarge(ImageCaptureLimits.formatBytes(payload.byteCount))
+                }
+                let hash = ClipboardNormalizer.computeImageHash(imageData: payload.originalData)
+                do {
+                    blobMetadata = try BlobStorageManager.saveImage(
+                        data: payload.originalData,
+                        uti: payload.preferredUTI,
+                        sha256: hash,
+                        thumbnailData: payload.thumbnailPNGData
+                    )
+                } catch {
+                    // Blob save failed — throw instead of creating
+                    // a metadata-only record with no blob data.
+                    #if DEBUG
+                    print("[SavedHistoryStore] Blob save failed: \(error)")
+                    #endif
+                    throw SavedHistoryError.persistenceUnavailable
+                }
+            } else {
+                blobMetadata = nil
+            }
+        } else {
+            blobMetadata = nil
+        }
+
         // Extract HTML data for rich-text or html entries
         let html: Data? = {
             guard kind == .richText || kind == .html else { return nil }
@@ -159,7 +207,30 @@ final class SavedHistoryStore: ObservableObject {
             urlString: urlStr,
             fileURLString: fileURLs,
             richTextData: rtf,
-            htmlData: html
+            htmlData: html,
+            blobIDRaw: blobMetadata?.blobID.uuidString,
+            blobKindRaw: blobMetadata?.kindRaw,
+            blobUTI: blobMetadata?.uti,
+            blobByteCount: blobMetadata?.byteCount,
+            blobSHA256: blobMetadata?.sha256,
+            blobRelativePath: blobMetadata?.relativePath,
+            thumbnailRelativePath: blobMetadata?.thumbnailRelativePath,
+            imageWidth: (kind == .image)
+                ? (primaryItem?.representations.compactMap { rep -> ImageClipboardPayload? in
+                    if case .data(let d) = rep.storage {
+                        return try? JSONDecoder().decode(ImageClipboardPayload.self, from: d)
+                    }
+                    return nil
+                  }.first?.width)
+                : nil,
+            imageHeight: (kind == .image)
+                ? (primaryItem?.representations.compactMap { rep -> ImageClipboardPayload? in
+                    if case .data(let d) = rep.storage {
+                        return try? JSONDecoder().decode(ImageClipboardPayload.self, from: d)
+                    }
+                    return nil
+                  }.first?.height)
+                : nil
         )
         context.insert(saved)
         try context.save()
@@ -175,6 +246,13 @@ final class SavedHistoryStore: ObservableObject {
             predicate: #Predicate { $0.id == id }
         )
         for entry in try context.fetch(descriptor) {
+            // Delete associated blob files (best-effort)
+            if let blobPath = entry.blobRelativePath {
+                BlobStorageManager.deleteBlob(relativePath: blobPath)
+            }
+            if let thumbPath = entry.thumbnailRelativePath {
+                BlobStorageManager.deleteThumbnail(relativePath: thumbPath)
+            }
             context.delete(entry)
         }
         try context.save()
@@ -184,6 +262,13 @@ final class SavedHistoryStore: ObservableObject {
     func deleteByContentHash(_ hash: String) throws {
         guard let context else { throw SavedHistoryError.persistenceUnavailable }
         if let entry = try fetchByContentHash(hash) {
+            // Delete associated blob files (best-effort)
+            if let blobPath = entry.blobRelativePath {
+                BlobStorageManager.deleteBlob(relativePath: blobPath)
+            }
+            if let thumbPath = entry.thumbnailRelativePath {
+                BlobStorageManager.deleteThumbnail(relativePath: thumbPath)
+            }
             context.delete(entry)
         }
         try context.save()
@@ -194,6 +279,13 @@ final class SavedHistoryStore: ObservableObject {
         guard let context else { throw SavedHistoryError.persistenceUnavailable }
         let descriptor = FetchDescriptor<SavedHistoryEntry>()
         for entry in try context.fetch(descriptor) {
+            // Delete associated blob files (best-effort)
+            if let blobPath = entry.blobRelativePath {
+                BlobStorageManager.deleteBlob(relativePath: blobPath)
+            }
+            if let thumbPath = entry.thumbnailRelativePath {
+                BlobStorageManager.deleteThumbnail(relativePath: thumbPath)
+            }
             context.delete(entry)
         }
         try context.save()
@@ -272,11 +364,14 @@ final class SavedHistoryStore: ObservableObject {
 
 enum SavedHistoryError: LocalizedError {
     case persistenceUnavailable
+    case imageTooLarge(String)
 
     var errorDescription: String? {
         switch self {
         case .persistenceUnavailable:
             return "Saved History is unavailable. The app is running in memory-only mode."
+        case .imageTooLarge(let size):
+            return "Image is too large to save (\(size)). Maximum saved image size is \(ImageCaptureLimits.formatBytes(ImageCaptureLimits.maxSavedImageBytes))."
         }
     }
 }

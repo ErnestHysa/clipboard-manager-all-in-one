@@ -7,7 +7,7 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (235 tests across 19 suites):
+Current test suites (488+ tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
@@ -27,6 +27,11 @@ Current test suites (235 tests across 19 suites):
 - `QuickSwitcherRowActionTests` — action enum feedback messages, footer hint per mode + AX state, primary action label per mode + AX state, session-delete isolation
 - `AccessibilityPermissionStatusTests` (Phase 8B) — diagnostic snapshot fields, `tccutil` reset command, fallback message wording, signing-class labels
 - `ShortcutCustomizationTests` (Phase 8C) — ShortcutDefinition model, Codable round-trip, modifier detection, display formatter with macOS-conventional modifier ordering, validator (valid/warning/invalid cases), SettingsManager shortcut persistence, corrupted data fallback, Clear All Data reset
+- `URLAndFileReferenceTests` (Phase 9) — URL detection, file reference capture, multi-file support
+- `Phase9ATests` (Phase 9A) — capture priority, URL detection polish, preview formatting, diagnostics
+- `Phase10Tests` (Phase 10) — RTF/HTML capture, formatted text extraction, capture priority with formatted entries
+- `Phase10ATests` (Phase 10A) — RTF/HTML hardening, browser URL heuristic, diagnostics extension
+- `Phase13Tests` (Phase 13) — Image detection/planner, image normalization, BlobStorageManager, image saved history, pasteboard writer images, thumbnail generation, size caps
 
 ### Behaviors requiring manual QA (hard to unit test)
 

@@ -391,13 +391,7 @@ final class ShortcutCustomizationTests: XCTestCase {
             loginItemEnabledProvider: { false },
             loginItemSetter: { _ in },
             storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
+                self.makeStorageStatus()
             }
         )
 
@@ -481,6 +475,20 @@ final class ShortcutCustomizationTests: XCTestCase {
 
     // MARK: - Helpers
 
+    private func makeStorageStatus() -> StorageStatus {
+        StorageStatus(
+            applicationSupportURL: URL(fileURLWithPath: "/tmp"),
+            savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
+            savedHistoryStoreExists: false,
+            savedHistorySizeBytes: 0,
+            formattedSavedHistorySize: "0 B",
+            blobDirectorySizeBytes: 0,
+            formattedBlobDirectorySize: "0 B",
+            totalStorageSizeBytes: 0,
+            formattedTotalStorageSize: "0 B"
+        )
+    }
+
     private func makeSettings() -> SettingsManager {
         SettingsManager(defaults: UserDefaults(suiteName: "test-\\(UUID().uuidString)")!)
     }
@@ -509,14 +517,10 @@ final class ShortcutCustomizationTests: XCTestCase {
             loginItemEnabledProvider: { false },
             loginItemSetter: { _ in },
             storageStatusProvider: {
-                StorageStatus(
-                    applicationSupportURL: URL(fileURLWithPath: "/tmp"),
-                    savedHistoryStoreURL: URL(fileURLWithPath: "/tmp/SavedHistory.store"),
-                    savedHistoryStoreExists: false,
-                    savedHistorySizeBytes: 0,
-                    formattedSavedHistorySize: "0 B"
-                )
+                self.makeStorageStatus()
             }
         )
     }
+
+    // Already defined above as private func makeStorageStatus()
 }

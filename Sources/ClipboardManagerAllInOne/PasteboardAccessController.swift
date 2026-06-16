@@ -82,6 +82,11 @@ final class PasteboardAccessController {
         reader.hasHTMLType()
     }
 
+    /// Check whether the pasteboard has known image data.
+    func hasImageType() -> Bool {
+        reader.hasImageType()
+    }
+
     /// Check whether any readable content is available.
     func hasReadableContent() -> Bool {
         reader.hasReadableContent()
@@ -120,6 +125,15 @@ final class PasteboardAccessController {
             return data
         }
         logNonFatal("No readable HTML data on pasteboard.")
+        return nil
+    }
+
+    /// Safely read image data from the pasteboard.
+    func safeReadImage() -> ImageReadResult? {
+        if let result = reader.readImageData() {
+            return result
+        }
+        logNonFatal("No readable image data on pasteboard.")
         return nil
     }
 

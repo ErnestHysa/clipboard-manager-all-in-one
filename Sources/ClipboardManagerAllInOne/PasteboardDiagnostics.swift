@@ -176,6 +176,8 @@ enum PasteboardDiagnostics {
             case .url(let urlStr):
                 let truncated = urlStr.count > 60 ? String(urlStr.prefix(60)) + "…" : urlStr
                 return "url (\(truncated))"
+            case .image(_, let uti):
+                return "image (\(uti))"
             case .richText(_, let text, _):
                 let truncated = text.count > 40 ? String(text.prefix(40)) + "…" : text
                 return "richText (\"\(truncated)\")"

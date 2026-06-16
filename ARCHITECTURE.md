@@ -231,6 +231,66 @@ Plain text, URL, file reference, rich text (RTF), HTML.
 
 ---
 
+## Phase 13 Implemented — Image Capture
+
+**Status:** IMPLEMENTED.
+
+Phase 13 adds safe image clipboard capture for TIFF, PNG, and JPEG image
+bytes while preserving the app's privacy and storage model.
+
+**What was implemented:**
+- Image pasteboard detection (TIFF, PNG, JPEG only — no PDF, GIF, HEIC, BMP).
+- Image session entries stored in memory only.
+- Thumbnail generation (256px max dimension, PNG output, aspect-ratio preserved).
+- Copy/paste-back of image entries (original UTI + TIFF fallback).
+- Explicit-save image persistence using blob files + SwiftData metadata.
+- Blob storage under `~/Library/Application Support/com.local.clipboard-manager-all-in-one/Blobs/`.
+- Blob storage inspector support (total blob directory size in StorageInspector/Preferences).
+- Clear Saved History and Clear All Data blob cleanup (best-effort, no secure deletion guarantee).
+- Privacy/onboarding updated to disclose image capture, blob storage path, and limitations.
+- Capture priority: fileReference > url > image > richText > html > plainText URL > plainText > none.
+- Size caps: 10 MB session, 25 MB saved, 250 MB blob storage warning.
+
+**What was NOT implemented (explicitly deferred):**
+- No PDF capture.
+- No arbitrary blob/unknown UTI capture.
+- No GIF, HEIC, BMP image format support.
+- No OCR or image analysis.
+- No EXIF metadata extraction beyond basic dimensions.
+- No full image viewer.
+- No network upload, no cloud sync.
+- No file-content capture from Finder image file references.
+- Finder image file copies remain file references, not image blob capture.
+
+**Files created:**
+- `Sources/.../ImageClipboardPayload.swift` — Image payload model for session memory.
+- `Sources/.../ImageCaptureLimits.swift` — Size cap constants.
+- `Sources/.../ImageThumbnailer.swift` — Thumbnail generation (NSImage/CGImage).
+- `Sources/.../BlobStorageManager.swift` — Blob file storage (write, read, delete, bulk).
+
+**Files modified:**
+- `PasteboardReader.swift` — `hasImageType()`, `readImageData()`, `ImageReadResult`.
+- `PasteboardAccessController.swift` — `hasImageType()`, `safeReadImage()`.
+- `ClipboardCapturePlanner.swift` — `.image` candidate, priority reordered.
+- `ClipboardNormalizer.swift` — `makeImageEntry()`, `computeImageHash()`.
+- `ClipboardMonitor.swift` — Image read and capture pipeline.
+- `PasteboardWriter.swift` — `writeImage()` with TIFF fallback.
+- `PasteboardDiagnostics.swift` — `.image` case in candidate switch.
+- `SavedHistoryEntry.swift` — `blobIDRaw`, `blobKindRaw`, `blobUTI`, `blobByteCount`, `blobSHA256`, `blobRelativePath`, `thumbnailRelativePath`, `imageWidth`, `imageHeight` optional fields.
+- `SavedHistoryStore.swift` — Blob-aware save/delete/clear with size cap enforcement.
+- `SessionHistoryStore.swift` — Image entries remain memory-only (no changes needed).
+- `StorageInspector.swift` — `blobDirectorySizeBytes` and `totalStorageSizeBytes` in `StorageStatus`.
+- `QuickSwitcherView.swift` — Thumbnail display for image rows.
+- `SavedHistoryView.swift` — Image rows with thumbnail, missing-file state, disabled Copy/Paste.
+- `PreferencesView.swift` — Blob storage size display.
+- `PreferencesViewModel.swift` — Blob storage fields and warning threshold.
+- `OnboardingView.swift` — Updated privacy copy for image capture.
+- `AppCoordinator.swift` — `BlobStorageManager.deleteAllBlobs()` in `performClearAllData()`.
+
+---
+
+---
+
 ## Table of Contents
 
 1. [Product Vision](#1-product-vision)

@@ -4,7 +4,9 @@ import SwiftData
 /// Management window for saved clipboard history.
 ///
 /// Lists all saved entries (newest saved first), supports search, copy,
-/// paste (when allowed), delete, and clear-all. Text-only in Phase 6.
+/// paste (when allowed), delete, and clear-all.
+/// Phase 13: supports image entries with thumbnail display and
+/// missing-file state.
 struct SavedHistoryView: View {
 
     let entries: [SavedHistoryEntry]
@@ -58,6 +60,9 @@ struct SavedHistoryView: View {
             e.plainText.lowercased().contains(lower)
                 || e.previewText.lowercased().contains(lower)
                 || (e.sourceDisplayName?.lowercased().contains(lower) ?? false)
+                // Phase 13: image entries match "image" and UTI
+                || (e.blobKindRaw?.lowercased().contains(lower) ?? false)
+                || (e.blobUTI?.lowercased().contains(lower) ?? false)
         }
     }
 
@@ -175,21 +180,60 @@ private struct SavedEntryRow: View {
     let onPaste: () -> Void
     let onDelete: () -> Void
 
+    /// Whether the blob file is missing for an image entry.
+    /// Uses FileManager.fileExists for a light check instead of reading blob data.
+    private var isMissingBlob: Bool {
+        guard entry.kind == .image, let path = entry.blobRelativePath else { return false }
+        let url = BlobStorageManager.blobsDirectoryURL.appendingPathComponent(path)
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Whether Copy/Paste should be disabled (missing blob).
+    private var actionsDisabled: Bool {
+        entry.kind == .image && isMissingBlob
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            // Kind-aware icon
-            Image(systemName: entry.iconName)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
+            // Phase 13: show thumbnail for image entries if available
+            if entry.kind == .image,
+               let thumbPath = entry.thumbnailRelativePath,
+               let thumbData = BlobStorageManager.readThumbnail(relativePath: thumbPath),
+               let nsImage = NSImage(data: thumbData) {
+                SwiftUI.Image(nsImage: nsImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 20, height: 20)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: isMissingBlob ? "photo.badge.exclamationmark" : entry.iconName)
+                    .font(.system(size: 14))
+                    .foregroundStyle(isMissingBlob ? .orange : .secondary)
+                    .frame(width: 20, height: 20)
+            }
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.previewText)
-                    .font(.body)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if isMissingBlob {
+                    Text("Image — Missing file")
+                        .font(.body)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                } else {
+                    Text(entry.previewText)
+                        .font(.body)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 HStack(spacing: 6) {
+                    if entry.kind == .image, let size = entry.blobByteCount {
+                        Text(ImageCaptureLimits.formatBytes(size))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\u{00B7}")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     if let app = entry.sourceDisplayName {
                         Text(app)
                             .font(.caption)
@@ -209,10 +253,12 @@ private struct SavedEntryRow: View {
                 Button("Copy", action: onCopy)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(actionsDisabled)
                 if canPaste {
                     Button("Paste", action: onPaste)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .disabled(actionsDisabled)
                 }
                 Button(action: onDelete) {
                     Image(systemName: "trash")
