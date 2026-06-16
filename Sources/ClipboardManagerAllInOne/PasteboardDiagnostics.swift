@@ -1,0 +1,216 @@
+import AppKit
+import Foundation
+
+/// A lightweight snapshot of pasteboard state for debugging and QA.
+///
+/// Does NOT read file contents, does NOT fetch URLs, and does NOT
+/// capture unknown raw data. Safe to call from tests or debug UIs.
+struct PasteboardDiagnosticSnapshot {
+    /// The pasteboard changeCount at snapshot time.
+    let changeCount: Int
+    /// Number of pasteboard items.
+    let itemCount: Int
+    /// Array of type identifier arrays — one per pasteboard item.
+    /// Each inner array contains the string raw values of the types
+    /// available for that item.
+    let itemTypes: [[String]]
+    /// Whether a plain string type is available on any item.
+    let hasString: Bool
+    /// Whether a URL type (.URL) is available on any item.
+    let hasURL: Bool
+    /// Whether a file URL type (.fileURL) is available on any item.
+    let hasFileURL: Bool
+    /// Whether RTF data is available on any item.
+    let hasRTF: Bool
+    /// Whether HTML data is available on any item.
+    let hasHTML: Bool
+    /// Byte count of RTF data on the first item, if available.
+    let rtfByteCount: Int?
+    /// Byte count of HTML data on the first item, if available.
+    let htmlByteCount: Int?
+    /// Byte count of plain string on the first item, if available.
+    let plainStringByteCount: Int?
+    /// The type order of the first pasteboard item (the order in which
+    /// NSPasteboard reports types — highest-fidelity first).
+    let firstItemTypeOrder: [String]
+    /// A short preview of the plain text content, if available.
+    /// Truncated to avoid reading large amounts of text.
+    let stringPreview: String?
+    /// The capture candidate that would be chosen from this snapshot.
+    /// Computed from the available types and content.
+    let captureCandidate: String?
+
+    /// Format the snapshot as a human-readable multi-line string
+    /// suitable for logging, debugging, or copying to clipboard.
+    func formatted() -> String {
+        var lines: [String] = []
+        lines.append("changeCount: \(changeCount)")
+        lines.append("itemCount: \(itemCount)")
+        lines.append("hasString: \(hasString)")
+        lines.append("hasURL: \(hasURL)")
+        lines.append("hasFileURL: \(hasFileURL)")
+        lines.append("hasRTF: \(hasRTF)")
+        lines.append("hasHTML: \(hasHTML)")
+        if let rtf = rtfByteCount {
+            lines.append("rtfByteCount: \(rtf)")
+        }
+        if let html = htmlByteCount {
+            lines.append("htmlByteCount: \(html)")
+        }
+        if let plain = plainStringByteCount {
+            lines.append("plainStringByteCount: \(plain)")
+        }
+        if !firstItemTypeOrder.isEmpty {
+            lines.append("firstItemTypeOrder: \(firstItemTypeOrder.joined(separator: ", "))")
+        }
+        if let candidate = captureCandidate {
+            lines.append("captureCandidate: \(candidate)")
+        }
+        lines.append("itemTypes:")
+        for (i, types) in itemTypes.enumerated() {
+            lines.append("  item \(i): \(types.joined(separator: ", "))")
+        }
+        if let preview = stringPreview {
+            lines.append("stringPreview: \(preview)")
+        } else {
+            lines.append("stringPreview: nil")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Developer-only pasteboard diagnostic utility.
+///
+/// Inspects pasteboard types and provides a snapshot of the current state
+/// without reading file contents, fetching URLs, or capturing unknown data.
+///
+/// Usage (debug builds only):
+/// ```
+/// let snap = PasteboardDiagnostics.snapshot()
+/// print(snap.formatted())
+/// ```
+enum PasteboardDiagnostics {
+
+    /// Take a read-only snapshot of the general pasteboard.
+    ///
+    /// This reads pasteboard types and a short plain-text preview but
+    /// does NOT read file contents, fetch URLs, or capture raw unknown data.
+    ///
+    /// Phase 10A: includes RTF/HTML flags, byte counts, type order,
+    /// and a capture candidate label for formatted-text QA.
+    @MainActor
+    static func snapshot() -> PasteboardDiagnosticSnapshot {
+        let pb = NSPasteboard.general
+        let items = pb.pasteboardItems ?? []
+
+        let itemTypes: [[String]] = items.map { item in
+            item.types.map { $0.rawValue }
+        }
+
+        let allTypes = itemTypes.flatMap { $0 }
+        let hasString = allTypes.contains(NSPasteboard.PasteboardType.string.rawValue)
+            || allTypes.contains("public.utf8-plain-text")
+        let hasURL = allTypes.contains(NSPasteboard.PasteboardType.URL.rawValue)
+        let hasFileURL = allTypes.contains(NSPasteboard.PasteboardType.fileURL.rawValue)
+            || allTypes.contains("public.file-url")
+        let hasRTF = allTypes.contains(NSPasteboard.PasteboardType.rtf.rawValue)
+            || allTypes.contains("public.rtf")
+        let hasHTML = allTypes.contains(NSPasteboard.PasteboardType.html.rawValue)
+            || allTypes.contains("public.html")
+
+        // First item type order (preserves NSPasteboard fidelity ordering)
+        let firstItemTypeOrder: [String] = items.first?.types.map { $0.rawValue } ?? []
+
+        // Byte counts from first item only (avoid reading all items)
+        let firstItem = items.first
+        let rtfByteCount: Int? = {
+            guard hasRTF, let item = firstItem else { return nil }
+            let rtfData = item.data(forType: .rtf)
+                ?? item.data(forType: NSPasteboard.PasteboardType(rawValue: "public.rtf"))
+            return rtfData?.count
+        }()
+        let htmlByteCount: Int? = {
+            guard hasHTML, let item = firstItem else { return nil }
+            let htmlData = item.data(forType: .html)
+                ?? item.data(forType: NSPasteboard.PasteboardType(rawValue: "public.html"))
+            return htmlData?.count
+        }()
+        let plainStringByteCount: Int? = {
+            guard hasString, let item = firstItem else { return nil }
+            let text = item.string(forType: .string)
+                ?? item.string(forType: NSPasteboard.PasteboardType(rawValue: "public.utf8-plain-text"))
+            return text?.utf8.count
+        }()
+
+        // Read a short plain-text preview (truncated for safety).
+        let stringPreview: String? = {
+            guard hasString else { return nil }
+            let text = pb.string(forType: .string)
+                ?? pb.string(forType: NSPasteboard.PasteboardType(rawValue: "public.utf8-plain-text"))
+            guard let text, !text.isEmpty else { return nil }
+            let maxLen = 200
+            if text.count <= maxLen { return text }
+            return String(text.prefix(maxLen)) + "…"
+        }()
+
+        // Derive a human-readable capture candidate label
+        let captureCandidate: String? = {
+            // Read content for planner
+            let reader = PasteboardReader(pasteboard: pb)
+            let fileURLs = reader.readFileURLs()
+            let url = reader.readURL()
+            let rtf = reader.readRTF()
+            let html = reader.readHTML()
+            let plain = reader.readPlainText()
+
+            let candidate = ClipboardCapturePlanner.chooseCandidate(
+                fileURLs: fileURLs,
+                url: url,
+                rtfData: rtf,
+                htmlData: html,
+                plainText: plain
+            )
+            switch candidate {
+            case .fileReference(let urls):
+                return "fileReference (\(urls.count) url\(urls.count == 1 ? "" : "s"))"
+            case .url(let urlStr):
+                let truncated = urlStr.count > 60 ? String(urlStr.prefix(60)) + "…" : urlStr
+                return "url (\(truncated))"
+            case .richText(_, let text, _):
+                let truncated = text.count > 40 ? String(text.prefix(40)) + "…" : text
+                return "richText (\"\(truncated)\")"
+            case .html(_, let text):
+                let truncated = text.count > 40 ? String(text.prefix(40)) + "…" : text
+                return "html (\"\(truncated)\")"
+            case .plainText(let text):
+                let truncated = text.count > 40 ? String(text.prefix(40)) + "…" : text
+                return "plainText (\"\(truncated)\")"
+            case .none:
+                return "none"
+            }
+        }()
+
+        return PasteboardDiagnosticSnapshot(
+            changeCount: pb.changeCount,
+            itemCount: items.count,
+            itemTypes: itemTypes,
+            hasString: hasString,
+            hasURL: hasURL,
+            hasFileURL: hasFileURL,
+            hasRTF: hasRTF,
+            hasHTML: hasHTML,
+            rtfByteCount: rtfByteCount,
+            htmlByteCount: htmlByteCount,
+            plainStringByteCount: plainStringByteCount,
+            firstItemTypeOrder: firstItemTypeOrder,
+            stringPreview: stringPreview,
+            captureCandidate: captureCandidate
+        )
+    }
+
+    /// Convenience: return a formatted string of the current snapshot.
+    @MainActor
+    static func formattedSnapshot() -> String {
+        snapshot().formatted()
+    }
+}

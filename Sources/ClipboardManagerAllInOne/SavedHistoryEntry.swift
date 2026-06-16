@@ -3,10 +3,10 @@ import SwiftData
 
 /// SwiftData model for a single explicitly-saved clipboard entry.
 ///
-/// Phase 9 adds URL and file-reference capture alongside plain text.
-/// This model deliberately has no blob, image, PDF, rich text, HTML,
-/// collection, tag, or favorite fields. Those can be added in a later
-/// phase once the storage surface is proven.
+/// Phase 10 adds rich text and HTML data alongside plain text.
+/// This model deliberately has no blob, image, PDF, collection, tag,
+/// or favorite fields. Those can be added in a later phase once the
+/// storage surface is proven.
 ///
 /// Persistence is explicit-save only: no clipboard capture writes to disk
 /// automatically. A record is created here only when the user explicitly
@@ -29,8 +29,31 @@ final class SavedHistoryEntry {
     var kindRaw: String
     /// For url items: the full URL string.
     var urlString: String?
-    /// For fileReference items: the file URL string(s).
+    /// For fileReference items: the file URL string(s), newline-separated
+    /// when multiple file references are stored in one entry.
     var fileURLString: String?
+    /// For richText items: the RTF data.
+    var richTextData: Data?
+    /// For richText or html items: the HTML data.
+    var htmlData: Data?
+
+    /// Convenience: split fileURLString into individual file URL strings.
+    /// Returns an empty array when fileURLString is nil.
+    var fileURLStrings: [String] {
+        guard let raw = fileURLString, !raw.isEmpty else { return [] }
+        return raw.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Convenience: all filenames extracted from file URL strings.
+    var fileNames: [String] {
+        fileURLStrings.compactMap { urlStr in
+            guard let url = URL(string: urlStr), url.isFileURL else { return nil }
+            let name = url.lastPathComponent
+            return name.isEmpty ? nil : name
+        }
+    }
 
     /// Computed kind — falls back to .plainText for existing pre-Phase-9
     /// entries that lack a kindRaw value.
@@ -41,8 +64,10 @@ final class SavedHistoryEntry {
     /// Icon name for the entry kind (SF Symbol).
     var iconName: String {
         switch kind {
-        case .url:         return "link"
+        case .url:          return "link"
         case .fileReference: return "doc"
+        case .richText:     return "doc.richtext"
+        case .html:         return "doc.richtext"
         default:            return "text.alignleft"
         }
     }
@@ -58,7 +83,9 @@ final class SavedHistoryEntry {
         contentHash: String,
         kindRaw: String = ClipboardKind.plainText.rawValue,
         urlString: String? = nil,
-        fileURLString: String? = nil
+        fileURLString: String? = nil,
+        richTextData: Data? = nil,
+        htmlData: Data? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
@@ -71,5 +98,7 @@ final class SavedHistoryEntry {
         self.kindRaw = kindRaw
         self.urlString = urlString
         self.fileURLString = fileURLString
+        self.richTextData = richTextData
+        self.htmlData = htmlData
     }
 }

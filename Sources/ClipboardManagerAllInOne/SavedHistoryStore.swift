@@ -7,8 +7,8 @@ import Combine
 /// Persistence is opt-in only. No clipboard capture writes here automatically.
 /// A record is created only when the user explicitly saves an item.
 ///
-/// Phase 9: supports plain text, URL, and file-reference entries with
-/// kind-aware metadata.
+/// Phase 10: supports plain text, URL, file-reference, rich text, and HTML
+/// entries with kind-aware metadata.
 ///
 /// If SwiftData initialization fails at launch, the store enters an
 /// `unavailable` state: all mutating operations throw, `isSaved` returns
@@ -128,6 +128,24 @@ final class SavedHistoryStore: ObservableObject {
             return refs.isEmpty ? nil : refs.joined(separator: "\n")
         }()
 
+        // Extract RTF data for rich-text entries
+        let rtf: Data? = {
+            guard kind == .richText else { return nil }
+            return primaryItem?.representations.compactMap { rep -> Data? in
+                if case .data(let d) = rep.storage, rep.typeIdentifier == "public.rtf" { return d }
+                return nil
+            }.first
+        }()
+
+        // Extract HTML data for rich-text or html entries
+        let html: Data? = {
+            guard kind == .richText || kind == .html else { return nil }
+            return primaryItem?.representations.compactMap { rep -> Data? in
+                if case .data(let d) = rep.storage, rep.typeIdentifier == "public.html" { return d }
+                return nil
+            }.first
+        }()
+
         let saved = SavedHistoryEntry(
             id: UUID(),
             capturedAt: entry.capturedAt,
@@ -139,7 +157,9 @@ final class SavedHistoryStore: ObservableObject {
             contentHash: entry.contentHash,
             kindRaw: kind.rawValue,
             urlString: urlStr,
-            fileURLString: fileURLs
+            fileURLString: fileURLs,
+            richTextData: rtf,
+            htmlData: html
         )
         context.insert(saved)
         try context.save()

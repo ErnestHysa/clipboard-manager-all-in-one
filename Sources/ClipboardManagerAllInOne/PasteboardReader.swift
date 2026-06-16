@@ -3,8 +3,8 @@ import Foundation
 
 /// Reads supported content from NSPasteboard on the main actor.
 ///
-/// Phase 9: reads plain text, URLs, and file references. Does not read
-/// images, PDFs, rich text, HTML, colors, or unknown UTIs.
+/// Phase 10: reads plain text, URLs, file references, RTF, and HTML.
+/// Does not read images, PDFs, colors, or unknown UTIs.
 ///
 /// Privacy note: macOS 15.4+ may gate pasteboard content access.
 /// All reads handle nil gracefully and never crash.
@@ -41,11 +41,26 @@ final class PasteboardReader {
     func hasFileURLType() -> Bool {
         let types = pasteboard.types ?? []
         return types.contains(.fileURL)
+            || types.contains(NSPasteboard.PasteboardType(rawValue: "public.file-url"))
     }
 
-    /// Check whether any readable content is available (text, URL, or file URL).
+    /// Check whether the pasteboard currently has RTF data.
+    func hasRTFType() -> Bool {
+        let types = pasteboard.types ?? []
+        return types.contains(.rtf)
+            || types.contains(NSPasteboard.PasteboardType(rawValue: "public.rtf"))
+    }
+
+    /// Check whether the pasteboard currently has HTML data.
+    func hasHTMLType() -> Bool {
+        let types = pasteboard.types ?? []
+        return types.contains(.html)
+            || types.contains(NSPasteboard.PasteboardType(rawValue: "public.html"))
+    }
+
+    /// Check whether any readable content is available (text, URL, file URL, RTF, or HTML).
     func hasReadableContent() -> Bool {
-        hasReadableText() || hasURLType() || hasFileURLType()
+        hasReadableText() || hasURLType() || hasFileURLType() || hasRTFType() || hasHTMLType()
     }
 
     /// Inspect marker types before content reads.
@@ -96,9 +111,36 @@ final class PasteboardReader {
         return urls.map { $0.absoluteString }
     }
 
+    /// Read RTF data from the pasteboard.
+    /// Returns nil if no RTF data is available.
+    func readRTF() -> Data? {
+        if let data = pasteboard.data(forType: .rtf), !data.isEmpty {
+            return data
+        }
+        let publicRTF = NSPasteboard.PasteboardType(rawValue: "public.rtf")
+        if let data = pasteboard.data(forType: publicRTF), !data.isEmpty {
+            return data
+        }
+        return nil
+    }
+
+    /// Read HTML data from the pasteboard.
+    /// Returns nil if no HTML data is available.
+    func readHTML() -> Data? {
+        if let data = pasteboard.data(forType: .html), !data.isEmpty {
+            return data
+        }
+        let publicHTML = NSPasteboard.PasteboardType(rawValue: "public.html")
+        if let data = pasteboard.data(forType: publicHTML), !data.isEmpty {
+            return data
+        }
+        return nil
+    }
+
     /// Parse a valid http/https URL from a plain text string.
     /// Does not make network requests. Only validates the prefix.
-    static func detectURL(in text: String) -> String? {
+    /// Non-isolated: pure string function, no AppKit dependencies.
+    nonisolated static func detectURL(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Must be a single-line URL (no embedded whitespace/newlines)
         guard !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }) else {
@@ -115,9 +157,17 @@ final class PasteboardReader {
         } else {
             afterScheme = String(trimmed.dropFirst(7))
         }
-        guard !afterScheme.isEmpty, afterScheme.contains(".") || afterScheme.contains("localhost") else {
-            return nil
-        }
+        guard !afterScheme.isEmpty else { return nil }
+
+        // Must have a valid host:
+        // - contains a dot (example.com, 127.0.0.1)
+        // - is localhost (localhost:3000)
+        // - is IPv6 loopback (::1) with optional brackets
+        let hasHost = afterScheme.contains(".")
+            || afterScheme.contains("localhost")
+            || afterScheme.contains("[::1]")
+            || afterScheme.hasPrefix("::1")
+        guard hasHost else { return nil }
         return trimmed
     }
 }

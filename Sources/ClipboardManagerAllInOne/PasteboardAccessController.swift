@@ -72,6 +72,16 @@ final class PasteboardAccessController {
         reader.hasFileURLType()
     }
 
+    /// Check whether the pasteboard has RTF data.
+    func hasRTFType() -> Bool {
+        reader.hasRTFType()
+    }
+
+    /// Check whether the pasteboard has HTML data.
+    func hasHTMLType() -> Bool {
+        reader.hasHTMLType()
+    }
+
     /// Check whether any readable content is available.
     func hasReadableContent() -> Bool {
         reader.hasReadableContent()
@@ -92,6 +102,24 @@ final class PasteboardAccessController {
             return urls
         }
         logNonFatal("No readable file URLs on pasteboard.")
+        return nil
+    }
+
+    /// Safely read RTF data from the pasteboard.
+    func safeReadRTF() -> Data? {
+        if let data = reader.readRTF() {
+            return data
+        }
+        logNonFatal("No readable RTF data on pasteboard.")
+        return nil
+    }
+
+    /// Safely read HTML data from the pasteboard.
+    func safeReadHTML() -> Data? {
+        if let data = reader.readHTML() {
+            return data
+        }
+        logNonFatal("No readable HTML data on pasteboard.")
         return nil
     }
 

@@ -784,6 +784,94 @@ PasteController, or FloatingPanelController.hide().
 
 ---
 
+## Phase 9A Manual QA — URL and File Reference Hardening
+
+> **Phase 9A:** Capture priority refinement, file-reference detection hardening,
+> pasteboard diagnostics, preview polish, and multi-file support.
+
+### Capture Priority
+
+- [ ] Copy a file in Finder — confirm file reference is captured (not detected as URL)
+- [ ] Copy text in TextEdit — confirm plain text is captured
+- [ ] Copy URL from browser — confirm URL is captured with link icon
+- [ ] Copy a URL in TextEdit (as plain text) — confirm URL is detected and captured with link icon
+- [ ] Copy multiple files in Finder while a URL is also on pasteboard — confirm file references win
+
+### URL Detection Polish
+
+- [ ] http://localhost:3000 detected as URL
+- [ ] http://127.0.0.1:3000 detected as URL
+- [ ] http://[::1]:3000 detected as URL (IPv6 loopback)
+- [ ] URL with query string and fragment works
+- [ ] Percent-encoded paths detected correctly
+- [ ] Naked domains (example.com without http://) remain plain text
+- [ ] Sentences containing URLs remain plain text
+
+### URL Preview Polish
+
+- [ ] URL title shows host (e.g. "example.com")
+- [ ] URL subtitle shows full URL
+- [ ] Link icon displayed for all URL entries
+
+### File Reference Preview Polish
+
+- [ ] Single file: icon = doc, title = filename, subtitle = parent path
+- [ ] Folder: icon = folder
+- [ ] Multiple files: icon = doc.on.doc (stacked), title = "N file references", subtitle = first filename
+- [ ] Accessibility labels read correctly ("URL clipboard item", "File reference clipboard item", "Multiple file references")
+
+### Pasteboard Diagnostics
+
+- [ ] Build debug app: PasteboardDiagnostics.snapshot() returns changeCount, itemCount, itemTypes
+- [ ] formattedSnapshot() produces readable multi-line output
+- [ ] Diagnostics do not read file contents
+- [ ] Diagnostics do not fetch URLs
+
+### Multi-File Saved History
+
+- [ ] Save multiple file references — all file URLs persist
+- [ ] Search by any filename in multi-file entry works
+- [ ] Search by parent path works
+- [ ] SavedHistoryEntry.fileURLStrings helper splits newline-separated URLs correctly
+- [ ] SavedHistoryEntry.fileNames helper extracts filenames
+
+### File Reference Pasteboard Writing
+
+- [ ] Paste single file reference — Finder-compatible NSURL written
+- [ ] Paste multiple file references — all NSURL objects written
+- [ ] Plain-text fallback contains expected path(s)
+- [ ] Malformed file URL gracefully falls back
+- [ ] No file contents read during paste-back
+
+### Privacy Verification
+
+- [ ] No blobs created for URL entries
+- [ ] No blobs created for file-reference entries
+- [ ] No file contents read
+- [ ] No URLs fetched
+- [ ] Current session remains memory-only
+- [ ] Saved history persists only explicit saves
+
+### Regression (Phase 9A)
+
+- [ ] Text capture unchanged
+- [ ] Shortcut customization persists in Preferences
+- [ ] Accessibility diagnostics compile/pass
+- [ ] Star click still does not paste
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] App exclusions still skip before content read
+- [ ] Clear All Data resets everything
+- [ ] Onboarding still gates capture
+- [ ] Quick Switcher opens with configured shortcut
+- [ ] Saved History survives relaunch
+- [ ] 346 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+---
+
 ## Phase 8B Manual QA — Accessibility permission stability
 
 > **Regression:** Automatic Paste must not get stuck showing permission
@@ -892,6 +980,95 @@ PasteController, or FloatingPanelController.hide().
 - [ ] `./Scripts/release/verify-release.sh` still passes
 - [ ] `./Scripts/install-local-qa.sh` runs end-to-end and prints a stable path
 - [ ] `./Scripts/dev/reset-accessibility-permission.sh` runs end-to-end and prints next steps
+
+---
+
+## Phase 10 Manual QA — Rich Text and HTML Capture
+
+> **Phase 10:** Rich text and HTML capture as additional text representations.
+> Formatted text is captured as one entry (not duplicate entries for plain+RTF+HTML).
+> Plain text extracted via NSAttributedString import. Formatting preserved on pasteback
+> with plain text fallback. 1 MB safety cap for formatted data.
+
+### Rich Text (RTF)
+
+- [ ] Open TextEdit, create a new Rich Text document
+- [ ] Type some formatted text (bold, italic, different font sizes)
+- [ ] Copy the text (Cmd+C)
+- [ ] Open Quick Switcher (Cmd+Shift+V)
+- [ ] Confirm a row appears with doc.richtext icon and plain text preview
+- [ ] Confirm subtitle shows "Rich Text"
+- [ ] Select the item in Copy Only mode
+- [ ] Paste into a new TextEdit rich text document
+- [ ] Confirm formatting is preserved (or at least plain text is pasted)
+- [ ] Save the rich text entry (star or Cmd+S)
+- [ ] Quit and relaunch
+- [ ] Open Saved History — confirm rich text entry persists
+- [ ] Copy/paste the saved rich text entry
+- [ ] Confirm plain text preview/search works
+
+### HTML
+
+- [ ] Open Safari, navigate to a webpage
+- [ ] Select and copy some formatted text (with links or bold text)
+- [ ] Open Quick Switcher
+- [ ] Confirm captured entry has doc.richtext icon or link icon (depending on source)
+- [ ] Confirm subtitle shows "HTML" (if captured as HTML) or "Rich Text" (if RTF)
+- [ ] Select the item in Copy Only mode
+- [ ] Paste into TextEdit/Notes/Mail
+- [ ] Confirm useful formatting or plain text fallback
+- [ ] Save the HTML item
+- [ ] Quit and relaunch
+- [ ] Search the saved item by its text content
+- [ ] Confirm it appears in search results
+
+### Capture Priority
+
+- [ ] Copy a file in Finder → confirm file reference is captured (not rich text)
+- [ ] Copy a URL from Safari address bar → confirm URL is captured (not HTML)
+- [ ] Copy formatted text from Safari page (with URLs embedded) → confirm rich text or HTML is captured
+- [ ] Copy plain text from TextEdit → confirm plain text is captured
+
+### Privacy
+
+- [ ] Copy webpage content containing images
+- [ ] Confirm no image blobs are created (check Application Support directory)
+- [ ] Confirm no network fetch occurs (monitor with Activity Monitor or network proxy)
+- [ ] Confirm no file contents are read
+- [ ] Confirm no scripts are executed
+- [ ] Confirm no external resources are loaded from HTML
+
+### Saved History
+
+- [ ] Save a rich text entry
+- [ ] Confirm it appears in Saved History
+- [ ] Save an HTML entry
+- [ ] Confirm it appears in Saved History
+- [ ] Search by the plain text content of a formatted entry
+- [ ] Confirm it matches
+- [ ] Delete a formatted entry from Saved History
+- [ ] Confirm it is removed
+- [ ] Clear Saved History
+- [ ] Confirm all formatted entries are removed
+
+### Regression (Phase 10)
+
+- [ ] Plain text capture unchanged
+- [ ] URL capture unchanged
+- [ ] File reference capture unchanged
+- [ ] Shortcut customization still persists in Preferences
+- [ ] Star click still does not paste
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] App exclusions still skip before content read
+- [ ] Clear All Data resets everything
+- [ ] Onboarding still gates capture
+- [ ] Quick Switcher opens with configured shortcut
+- [ ] Saved History survives relaunch
+- [ ] All tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
 
 ---
 

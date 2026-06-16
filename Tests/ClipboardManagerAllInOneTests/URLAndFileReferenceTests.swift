@@ -76,7 +76,9 @@ final class URLNormalizationTests: XCTestCase {
 
         XCTAssertEqual(entry.items.first?.preferredKind, .url)
         XCTAssertEqual(entry.preview.iconName, "link")
-        XCTAssertEqual(entry.preview.title, "https://example.com")
+        // Phase 9A: title is host, subtitle is full URL
+        XCTAssertEqual(entry.preview.title, "example.com")
+        XCTAssertEqual(entry.preview.subtitle, "https://example.com")
     }
 
     func testURLEntryHasStringFallbackRepresentation() {
@@ -125,8 +127,8 @@ final class URLNormalizationTests: XCTestCase {
             changeCount: 5
         )
 
-        // Host should take priority over source display name as subtitle
-        XCTAssertEqual(entry.preview.subtitle, "example.com")
+        // Phase 9A: subtitle is now the full URL, not the host
+        XCTAssertEqual(entry.preview.subtitle, "https://example.com/path")
     }
 
     func testURLHashIncludesKind() {
@@ -205,7 +207,7 @@ final class FileReferenceTests: XCTestCase {
         XCTAssertEqual(entry.preview.title, "notes.txt")
     }
 
-    func testFileReferenceSubtitleIsFileReference() {
+    func testFileReferenceSubtitleIsParentPath() {
         let markers = makeMarkers()
         let entry = normalizer.makeFileReferenceEntry(
             fileURLStrings: ["file:///Users/test/Documents/notes.txt"],
@@ -214,7 +216,8 @@ final class FileReferenceTests: XCTestCase {
             changeCount: 5
         )
 
-        XCTAssertEqual(entry.preview.subtitle, "File reference")
+        // Phase 9A: subtitle is now the parent path for single files
+        XCTAssertEqual(entry.preview.subtitle, "/Users/test/Documents")
     }
 
     func testFileReferenceHasStringFallback() {
@@ -259,13 +262,17 @@ final class FileReferenceTests: XCTestCase {
             changeCount: 5
         )
 
-        XCTAssertTrue(entry.preview.title.contains("file1"))
-        XCTAssertTrue(entry.preview.title.contains("file2"))
+        // Phase 9A: multi-file title is "N file references"
+        XCTAssertEqual(entry.preview.title, "2 file references")
+        // Subtitle is first filename
+        XCTAssertEqual(entry.preview.subtitle, "file1.txt")
         // Should have file URL reps for each, plus one string fallback
         let fileURLReps = entry.items.first?.representations.filter { rep in
             rep.typeIdentifier == "public.file-url"
         }
         XCTAssertEqual(fileURLReps?.count, 2)
+        // Multi-file icon is stacked
+        XCTAssertEqual(entry.preview.iconName, "doc.on.doc")
     }
 
     func testFileReferenceHashIncludesKind() {

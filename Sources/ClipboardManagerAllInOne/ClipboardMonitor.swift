@@ -157,57 +157,85 @@ final class ClipboardMonitor {
         onCapture?(entry)
     }
 
-    /// Read a ClipboardEntry from the pasteboard, trying URL first, then
-    /// file URL, then plain text with URL detection.
+    /// Read a ClipboardEntry from the pasteboard.
+    ///
+    /// Reads all available content types (file URLs, URL, RTF, HTML, plain text),
+    /// then delegates to ClipboardCapturePlanner for priority ordering.
+    /// This makes capture priority testable in isolation.
+    ///
+    /// Priority (via ClipboardCapturePlanner):
+    /// 1. fileReference if explicit file URLs exist
+    /// 2. url if pasteboard URL type
+    /// 3. richText if RTF data present with extractable plain text
+    /// 4. html if HTML data present with extractable plain text
+    /// 5. url if plain text detected as URL
+    /// 6. plainText
+    /// 7. none
     private func readEntry(source: ClipboardSource, markers: PasteboardMarkers) -> ClipboardEntry? {
-        // Priority 1: pasteboard contains URL type
-        if accessController.hasURLType(),
-           let urlString = accessController.safeReadURL() {
-            let plainText = accessController.safeReadPlainText()
+        // Read all available content types without priority filtering
+        let fileURLs = accessController.safeReadFileURLs()
+        let urlString = accessController.safeReadURL()
+        let rtfData = accessController.safeReadRTF()
+        let htmlData = accessController.safeReadHTML()
+        let plainText = accessController.safeReadPlainText()
+
+        // Delegate priority decision to the pure planner
+        let candidate = ClipboardCapturePlanner.chooseCandidate(
+            fileURLs: fileURLs,
+            url: urlString,
+            rtfData: rtfData,
+            htmlData: htmlData,
+            plainText: plainText
+        )
+
+        switch candidate {
+        case .fileReference(let urls):
+            return normalizer.makeFileReferenceEntry(
+                fileURLStrings: urls,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+
+        case .url(let url):
             return normalizer.makeURLEntry(
-                urlString: urlString,
+                urlString: url,
                 plainText: plainText,
                 source: source,
                 markers: markers,
                 changeCount: lastChangeCount
             )
-        }
 
-        // Priority 2: pasteboard contains file URL type
-        if accessController.hasFileURLType(),
-           let fileURLs = accessController.safeReadFileURLs(), !fileURLs.isEmpty {
-            return normalizer.makeFileReferenceEntry(
-                fileURLStrings: fileURLs,
+        case .richText(let rtf, let text, let html):
+            return normalizer.makeRichTextEntry(
+                rtfData: rtf,
+                plainText: text,
+                htmlData: html,
                 source: source,
                 markers: markers,
                 changeCount: lastChangeCount
             )
-        }
 
-        // Priority 3: plain text — detect if it's a URL
-        guard accessController.hasReadableText(),
-              let text = accessController.safeReadPlainText() else {
-            return nil
-        }
-
-        // Check if the text is a valid URL
-        if let detectedURL = PasteboardReader.detectURL(in: text) {
-            return normalizer.makeURLEntry(
-                urlString: detectedURL,
+        case .html(let html, let text):
+            return normalizer.makeHTMLEntry(
+                htmlData: html,
                 plainText: text,
                 source: source,
                 markers: markers,
                 changeCount: lastChangeCount
             )
-        }
 
-        // Plain text
-        return normalizer.makeTextEntry(
-            text: text,
-            source: source,
-            markers: markers,
-            changeCount: lastChangeCount
-        )
+        case .plainText(let text):
+            return normalizer.makeTextEntry(
+                text: text,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+
+        case .none:
+            return nil
+        }
     }
 
     // MARK: - Self-Write Suppression

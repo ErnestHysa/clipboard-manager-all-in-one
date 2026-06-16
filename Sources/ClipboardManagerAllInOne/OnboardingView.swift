@@ -74,11 +74,15 @@ struct OnboardingView: View {
         apps, or clear the current session at any time.
 
         How your data is handled:
-        \u{2022} text-only capture
+        \u{2022} captures plain text, URLs, file references, rich text, and HTML
+        \u{2022} rich text and HTML are captured only as text representations
+        \u{2022} the app does not fetch external resources referenced by HTML
+        \u{2022} the app does not execute scripts
+        \u{2022} no images, PDFs, or arbitrary blob data are captured
         \u{2022} current session is memory-only and clears when the app quits
         \u{2022} saved items are stored locally on disk only when you explicitly \
         save them
-        \u{2022} saved history is text-only in this version
+        \u{2022} saved formatted text may use more disk space than plain text
         \u{2022} saved history is stored at ~/Library/Application Support/\
         com.local.clipboard-manager-all-in-one/SavedHistory.store
         \u{2022} saved history is not encrypted beyond normal macOS account / \

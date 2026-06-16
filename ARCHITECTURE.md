@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 9
+## 0. Implemented through Phase 10A
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -80,11 +80,12 @@ contradicts this checklist, this section is authoritative.
 - [x] Phase 8B: Release verification and clear-all-data flows verified to leave no stale trust state — Accessibility is OS-owned and not stored in `UserDefaults` or cleared by `Clear All Data`
 - [x] Phase 8B: Diagnostic snapshot reads signing identity via `SecCodeCopySelf` + `SecCodeCopyStaticCode` + `SecCodeCopySigningInformation` — no shell-out from app code; detailed authority printed by shell scripts via `codesign -dv`
 - [x] Phase 8C: Shortcut customization — `ShortcutDefinition` model (Codable, Equatable, Sendable), `ShortcutDisplayFormatter` (macOS-conventional ⌘⇧⌥⌃ modifier ordering), `ShortcutValidator` (structured valid/warning/invalid results, blocks Shift+V, Cmd+V, Cmd+Q, Cmd+W, Cmd+Tab, Cmd+Space, warns on Cmd+Shift+V), `ShortcutRecorderView` (AppKit NSViewRepresentable, local key-down capture — no Input Monitoring, no global event tap), dynamic Carbon hotkey re-registration in `ShortcutManager`, `SettingsManager.globalShortcut` JSON persistence, Clear All Data reset, dynamic menu bar shortcut label update via `MenuBarController.updateShortcut(_:)` / `updateShortcutStatus(available:)`
-- [x] Phase 9: URL and file-reference capture — `PasteboardReader` reads `.URL`, `.fileURL`, and detects URLs in plain text (http/https only, no network requests); `ClipboardNormalizer` builds `.url` and `.fileReference` entries with kind-aware hashing; `ClipboardMonitor` prioritizes URL > file URL > plain text with URL detection; `PasteboardWriter` writes URL/file URL types alongside string fallback; `SavedHistoryEntry` stores `kindRaw`, `urlString`, `fileURLString` for kind-aware persistence; `SavedHistoryStore.search(_:)` searches URL host, path, and filename fields; Quick Switcher and Saved History rows show kind-aware SF Symbol icons (link, doc, folder, text); Saved History window copy/paste writes URL/file URL types correctly; no file-content reads, no network fetches, no blobs/images/PDFs/rich text`
+- [x] Phase 9: URL and file-reference capture — `PasteboardReader` reads `.URL`, `.fileURL`, and detects URLs in plain text (http/https only, no network requests); `ClipboardNormalizer` builds `.url` and `.fileReference` entries with kind-aware hashing; `ClipboardMonitor` reads all content types and delegates priority to `ClipboardCapturePlanner`; `PasteboardWriter` writes URL/file URL types alongside string fallback; `SavedHistoryEntry` stores `kindRaw`, `urlString`, `fileURLString` for kind-aware persistence; `SavedHistoryStore.search(_:)` searches URL host, path, and filename fields; Quick Switcher and Saved History rows show kind-aware SF Symbol icons (link, doc, folder, text); Saved History window copy/paste writes URL/file URL types correctly; no file-content reads, no network fetches, no blobs/images/PDFs/rich text
+- [x] Phase 9A: URL and file-reference QA hardening — `ClipboardCapturePlanner` extracts capture priority into a pure testable component (file reference > URL > plain text with URL detection > plain text > none); `PasteboardReader.detectURL` made nonisolated and extended to support IPv6 loopback (http://[::1]:3000) and IPv4 loopback (127.0.0.1); `PasteboardReader.hasFileURLType` also checks `public.file-url`; URL preview shows host as title and full URL as subtitle; file reference preview shows filename + parent path for single files, "N file references" + first filename for multiple files, and `doc.on.doc` stacked icon for multi-file entries; `PasteboardWriter.writeFileReference` hardened with explicit `.fileURL` type writing and path-based plain-text fallback; `SavedHistoryEntry.fileURLStrings` and `.fileNames` computed properties for multi-file join/split; `PasteboardDiagnostics` developer utility for pasteboard state inspection (changeCount, itemCount, itemTypes, type flags, truncated string preview); 56 new Phase 9A tests for capture planner, URL detection polish, file reference preview, multi-file saved history, diagnostics, and regression; total test count at 346
+- [x] Phase 10: Rich text and HTML capture — `ClipboardCapturePlanner` extended with `.richText` and `.html` candidates and 1 MB safety cap (oversized formatted data falls back to plain text); capture priority: file reference > URL type > rich text/RTF > HTML > plain text URL > plain text > none; `PasteboardReader` reads `.rtf` and `.html` types (also checks `public.rtf` / `public.html`); `PasteboardAccessController` wraps safe RTF/HTML reads with graceful nil logging; `FormattedTextExtractor` provides safe plain-text extraction from RTF/HTML data using NSAttributedString import plus conservative HTML string fallback (strips scripts, styles, comments, decodes entities); `ClipboardNormalizer.makeRichTextEntry` / `makeHTMLEntry` build entries with RTF/HTML data representations + plain text fallback, `doc.richtext` icon, "Rich Text" / "HTML" subtitle; `computeFormattedHash` includes kind + plain text + SHA-256 hashes of RTF/HTML data for deduplication; `ClipboardMonitor` reads RTF/HTML data alongside file URLs, URL, and plain text, delegates to planner; `PasteboardWriter` writes RTF/HTML data via `setData(_:forType:)` with plain string fallback; `SavedHistoryEntry` adds `richTextData` and `htmlData` optional Data fields (SwiftData compatible); `SavedHistoryStore.save(_:)` extracts and persists RTF/HTML data from richText/html entries; `SavedHistoryEntry.iconName` returns `doc.richtext` for both richText and html; OnboardingView privacy copy updated to mention rich text/HTML capture; total test count at 488
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
-- [ ] Rich text / HTML capture
 - [ ] Multi-paste mode
 - [x] Shortcut recorder (implemented in Phase 8C — local key capture in Preferences only, no Input Monitoring)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
@@ -150,12 +151,7 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 9A (QA fixes for URL/file capture) or
-Phase 10 (rich text/HTML capture planning). Phase 9 is complete — URL
-and file-reference capture with kind-aware display and persistence.
-If manual QA for Phase 9 surfaces issues, Phase 9A takes priority.
-Otherwise Phase 10 can begin with rich text/HTML capture planning
-(no blobs, no images).
+**Next recommended phase:** Phase 11: signed alpha distribution / Developer ID notarization, or Phase 11: image/PDF/blob design proposal only (not implementation). Phase 10A is complete — rich text and HTML capture has been hardened with improved diagnostics, extraction safety, capture priority heuristics, pasteback fallback verification, and comprehensive test coverage (>450 tests).
 
 ---
 

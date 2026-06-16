@@ -3,7 +3,8 @@ import Foundation
 
 /// Writes clipboard entries back to NSPasteboard.general for copy-back behavior.
 ///
-/// Phase 9: writes text, URL, and file reference types depending on the entry kind.
+/// Phase 10: writes text, URL, file reference, RTF, and HTML types
+/// depending on the entry kind.
 @MainActor
 final class PasteboardWriter {
 
@@ -29,6 +30,10 @@ final class PasteboardWriter {
             return writeURL(from: entry)
         case .fileReference:
             return writeFileReference(from: entry)
+        case .richText:
+            return writeRichText(from: entry)
+        case .html:
+            return writeHTML(from: entry)
         default:
             return writeText(from: entry)
         }
@@ -70,8 +75,9 @@ final class PasteboardWriter {
         return pasteboard.changeCount
     }
 
-    /// Write a file reference entry to the pasteboard with file URL type
-    /// and string fallback. Does not read file contents.
+    /// Write a file reference entry to the pasteboard with explicit fileURL
+    /// type declarations and NSURL objects for Finder compatibility.
+    /// Also writes a plain-text string fallback. Does not read file contents.
     func writeFileReference(from entry: ClipboardEntry) -> Int? {
         guard let primaryItem = entry.items.first else { return nil }
 
@@ -90,20 +96,106 @@ final class PasteboardWriter {
 
         pasteboard.clearContents()
 
-        // Write file URLs to pasteboard
-        let urls: [URL] = fileURLStrings.compactMap { URL(string: $0) }
-        if !urls.isEmpty {
-            pasteboard.writeObjects(urls as [NSURL])
+        // Write each file URL as an explicit .fileURL type and as an NSURL
+        // object for Finder compatibility.
+        let urls: [URL] = fileURLStrings.compactMap { urlStr in
+            guard let url = URL(string: urlStr), url.isFileURL else { return nil }
+            return url
         }
 
-        // String fallback (the joined paths)
-        let text = primaryText(from: entry) ?? fileURLStrings.joined(separator: "\n")
+        if !urls.isEmpty {
+            // NSURL objects (Finder-compatible).
+            // writeObjects with NSURL already sets the .fileURL type
+            // for each item — no additional setString needed.
+            pasteboard.writeObjects(urls as [NSURL])
+        } else {
+            // Malformed URLs — write raw strings as .fileURL type
+            for urlStr in fileURLStrings {
+                pasteboard.setString(urlStr, forType: .fileURL)
+            }
+        }
+
+        // Plain-text fallback: one path per line
+        let fallbackText = fileURLStrings
+            .compactMap { urlStr -> String? in
+                guard let url = URL(string: urlStr) else { return urlStr }
+                return url.path
+            }
+            .joined(separator: "\n")
+        let text = fallbackText.isEmpty
+            ? (primaryText(from: entry) ?? fileURLStrings.joined(separator: "\n"))
+            : fallbackText
         pasteboard.setString(text, forType: .string)
 
         return pasteboard.changeCount
     }
 
-    // MARK: - Helpers
+    /// Write a rich text (RTF) entry to the pasteboard with RTF data
+    /// and string fallback. Also writes HTML if available.
+    func writeRichText(from entry: ClipboardEntry) -> Int? {
+        guard let primaryItem = entry.items.first else { return nil }
+
+        // Collect RTF data from representations
+        let rtfData = primaryItem.representations.compactMap { rep -> Data? in
+            if case .data(let d) = rep.storage, rep.typeIdentifier == "public.rtf" { return d }
+            return nil
+        }.first
+
+        // Collect HTML data from representations (optional)
+        let htmlData = primaryItem.representations.compactMap { rep -> Data? in
+            if case .data(let d) = rep.storage, rep.typeIdentifier == "public.html" { return d }
+            return nil
+        }.first
+
+        guard let rtf = rtfData else {
+            // Fall back to plain text if no RTF data found
+            return writeText(from: entry)
+        }
+
+        pasteboard.clearContents()
+
+        // Write RTF as the primary formatted type
+        pasteboard.setData(rtf, forType: .rtf)
+
+        // Write HTML if available
+        if let html = htmlData {
+            pasteboard.setData(html, forType: .html)
+        }
+
+        // Plain string fallback
+        let text = primaryText(from: entry) ?? ""
+        pasteboard.setString(text, forType: .string)
+
+        return pasteboard.changeCount
+    }
+
+    /// Write an HTML entry to the pasteboard with HTML data
+    /// and string fallback.
+    func writeHTML(from entry: ClipboardEntry) -> Int? {
+        guard let primaryItem = entry.items.first else { return nil }
+
+        // Collect HTML data from representations
+        let htmlData = primaryItem.representations.compactMap { rep -> Data? in
+            if case .data(let d) = rep.storage, rep.typeIdentifier == "public.html" { return d }
+            return nil
+        }.first
+
+        guard let html = htmlData else {
+            // Fall back to plain text if no HTML data found
+            return writeText(from: entry)
+        }
+
+        pasteboard.clearContents()
+
+        // Write HTML as the primary formatted type
+        pasteboard.setData(html, forType: .html)
+
+        // Plain string fallback
+        let text = primaryText(from: entry) ?? ""
+        pasteboard.setString(text, forType: .string)
+
+        return pasteboard.changeCount
+    }
 
     /// Extract the primary text string from a ClipboardEntry.
     /// Returns the searchable text from the first item.

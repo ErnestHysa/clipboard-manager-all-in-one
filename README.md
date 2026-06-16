@@ -35,16 +35,28 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 9)
+## Current Scope (Phase 10)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
-- Plain text, URL, and file-reference clipboard capture via `NSPasteboard.general.changeCount` polling
+- Plain text, URL, file-reference, rich text, and HTML clipboard capture via `NSPasteboard.general.changeCount` polling
+- Capture priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text > none
+- Rich text and HTML are alternative text representations — same copied content with formatting is one entry, not two
+- 1 MB safety cap for formatted data (oversized RTF/HTML falls back to plain text)
+- Plain-text extraction from RTF/HTML via NSAttributedString + conservative HTML fallback (no scripts, no images, no network)
 - In-memory session history (max 100 items, oldest evicted on overflow)
 - Quick Switcher panel (420x480, near cursor, keyboard-first)
-- Kind-aware row display (link icon for URLs, doc/folder icon for file references, text icon for plain text)
+- Kind-aware row display: link icon (URL), doc/folder/doc.on.doc icons (file refs), doc.richtext icon (rich text/HTML), text icon (plain text)
+- URL preview: host name as title, full URL as subtitle
+- File reference preview: filename + parent path for single files, "N file references" + first filename for multiple
+- Rich text/HTML preview: plain text as title, "Rich Text" / "HTML" as subtitle
 - URL detection from both pasteboard URL types and plain text (http/https only, no network requests)
+- URL detection supports localhost, IPv4 loopback, IPv6 loopback, query strings, fragments
+- Naked domains (without http://) remain plain text
 - File reference capture from Finder/file URL pasteboard types (paths only, no file-content reads)
+- Multiple file references stored as newline-separated strings in one entry
+- Pasteback preserves formatting: rich text entries write RTF + HTML + plain text; HTML entries write HTML + plain text
 - Explicit saved history backed by SwiftData (opt-in, kind-aware, text/URL/file-reference metadata)
+- SavedHistoryEntry.fileURLStrings helper splits multi-file entries for search and display
 - Explicit saved history backed by SwiftData (opt-in, text-only)
 - Copy Only default paste mode (no permission needed)
 - Optional Automatic Paste (requires Accessibility, opt-in)
@@ -57,9 +69,10 @@ swift build
 - Saved history size warning at 1000 items (non-blocking, no auto-prune)
 - SwiftData failure surface: "Saved History Unavailable" when store cannot initialize
 - Deduplication (same text copied twice is not added twice)
-- Global shortcut Cmd+Shift+V via Carbon
+- Global shortcut via Carbon (customizable in Preferences, default Cmd+Shift+V)
 - Lightweight Preferences window (General, Capture, Paste, Saved History, Privacy sections)
 - Launch at Login via SMAppService.mainApp (opt-in, off by default)
+- PasteboardDiagnostics developer utility for pasteboard state inspection
 
 ## Saved History
 
@@ -68,7 +81,7 @@ Saved history is an explicit, opt-in feature. Clipboard items are NOT automatica
 - Items only reach disk when you explicitly save them from the Quick Switcher (star icon or Cmd+S).
 - The current session remains memory-only and clears on quit.
 - Saved items survive quit/relaunch.
-- Saved history is text-only in this version (no images, PDFs, or rich text).
+- Saved history supports text, URLs, file references, rich text, and HTML in this version (no images or PDFs).
 - Duplicate content is not saved twice — same text is de-duplicated by content hash.
 - Saved items can be searched, deleted, or bulk-cleared from the Saved History window.
 - The Saved History window footer shows item count and disk usage (e.g. "3 saved items - 4.0 KB on disk").
@@ -126,7 +139,6 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 ## Not Implemented Yet (Deferred)
 
 - Image / PDF / blob capture
-- Rich text / HTML capture
 - File contents reading
 - Webpage title fetching
 - Collections, tags, favorites, iCloud sync
@@ -134,21 +146,24 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 - [x] Shortcut recorder (implemented in Phase 8C)
 - [x] URL capture (implemented in Phase 9)
 - [x] File-reference capture (implemented in Phase 9)
+- [x] Rich text / HTML capture (implemented in Phase 10)
 - Notifications
 - Mac App Store build
 - Auto-update / Sparkle
 
 ## Supported Capture Types
 
-Phase 9 supports three capture types:
+Phase 10 supports five capture types with priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text.
 
 | Kind | Icon | Capture Source | Storage |
 |---|---|---|---|
 | **Plain text** | `text.alignleft` | `public.utf8-plain-text`, `.string` | Full text in memory + saved history |
-| **URL** | `link` | `.URL` pasteboard type, or text detected as http/https URL | URL string + string fallback in memory + saved history |
-| **File reference** | `doc` / `folder` | `.fileURL` pasteboard type (Finder copy) | File URL paths only — no file contents read or stored |
+| **URL** | `link` | `.URL` pasteboard type, or text detected as http/https URL | URL string + string fallback in memory + saved history. Host shown as title, full URL as subtitle. |
+| **File reference** | `doc` / `folder` / `doc.on.doc` | `.fileURL` pasteboard type (Finder copy) | File URL paths only — no file contents read or stored. Single files show filename + parent path. Multiple files show "N file references" + first filename. Stored as newline-separated URLs. |
+| **Rich text (RTF)** | `doc.richtext` | `.rtf` pasteboard type | RTF data + plain text fallback in memory + saved history. "Rich Text" subtitle. 1 MB cap. |
+| **HTML** | `doc.richtext` | `.html` pasteboard type | HTML data + plain text fallback in memory + saved history. "HTML" subtitle. 1 MB cap. |
 
-**Not supported:** images, PDFs, blobs, rich text, HTML, colors, raw UTIs, webpage titles, or file contents. No network requests are made to fetch URL metadata or page titles.
+**Not supported:** images, PDFs, blobs, colors, raw UTIs, webpage titles, or file contents. No network requests are made to fetch URL metadata, page titles, or HTML external resources. Naked domains (without http:// prefix) remain plain text. Rich text/HTML preview in Quick Switcher is plain text only. Formatting preservation on paste depends on target app support.
 
 ## Privacy
 
@@ -322,7 +337,11 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
 - [x] Phase 8A: Quick Switcher interaction polish (star-click bug fix, sibling row/star buttons, footer hints, context menu)
 - [x] Phase 8B: Accessibility permission stability — live diagnostic snapshot, `tccutil reset` troubleshooting button, local QA install script, accessibility reset script, no cached trust state, stable dev-signing flow
+- [x] Phase 8C: Shortcut customization — ShortcutDefinition model, Carbon hotkey re-registration, ShortcutRecorderView, reset to default
 - [x] Phase 9: URL and file-reference capture
+- [x] Phase 9A: URL and file-reference QA hardening
+- [x] Phase 10: Rich text and HTML capture — RTF/HTML read from pasteboard, safe plain-text extraction via FormattedTextExtractor, capture priority extended (RTF beats HTML, both beat plain text URL), 1 MB safety cap, formatted hash includes RTF/HTML data for deduplication, pasteback preserves formatting, saved history stores RTF/HTML data, doc.richtext icon for formatted entries, "Rich Text" / "HTML" subtitles, updated privacy copy
+- [x] Phase 10A: Rich text and HTML QA hardening — PasteboardDiagnostics extended with RTF/HTML fields (hasRTF, hasHTML, rtfByteCount, htmlByteCount, plainStringByteCount, firstItemTypeOrder, captureCandidate); FormattedTextExtractor enhanced to strip iframe/object/embed tags; ClipboardCapturePlanner adds browser URL heuristic (minimal HTML/RTF wrappers of plain URLs classified as URL); pasteback fallback verified; saved history hardened for formatted entries; privacy verification for no image/PDF/blob representations; 80 new tests; total 488 tests passing
 
 ## Shortcut Customization
 
@@ -371,9 +390,14 @@ See [Release/README.md](Release/README.md) for the full signed release flow.
 
 ### Current limitations
 
-- No shortcut recorder (Cmd+Shift+V is hardcoded)
-- Text-only capture (no images, PDFs, or rich text)
+- Text, URL, file-reference, rich text, and HTML capture only (no images, PDFs, or arbitrary blobs)
+- Rich text/HTML preview in Quick Switcher is plain text only
+- Formatting preservation on paste depends on target app support
+- File references store paths/URLs only — no file contents read
+- URLs are not fetched — no page titles, web requests, or internet access
+- HTML external resources are not fetched — no scripts executed
+- Naked domains (without http://) remain plain text
+- Finder paste-back is best-effort (file references may not paste as files in all apps)
 - No Mac App Store build
 - No auto-update mechanism
-- The app is not yet notarized — notarization scripts exist but require
-  Apple Developer credentials to run
+- The app is not yet notarized — notarization scripts exist but require Apple Developer credentials to run
