@@ -142,7 +142,7 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 ## Not Implemented Yet (Deferred)
 
-- Image / PDF / blob capture
+- Image / PDF / blob capture (**design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`** — no runtime implementation)
 - File contents reading
 - Webpage title fetching
 - Collections, tags, favorites, iCloud sync
@@ -168,6 +168,8 @@ Phase 11 supports five capture types with priority: file references > URL type >
 | **HTML** | `doc.richtext` | `.html` pasteboard type | HTML data + plain text fallback in memory + saved history. "HTML" subtitle. 1 MB cap. |
 
 **Not supported:** images, PDFs, blobs, colors, raw UTIs, webpage titles, or file contents. No network requests are made to fetch URL metadata, page titles, or HTML external resources. Naked domains (without http:// prefix) remain plain text. Rich text/HTML preview in Quick Switcher is plain text only. Formatting preservation on paste depends on target app support.
+
+> **Image/PDF/blob capture status:** A design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`. No image, PDF, or blob capture is implemented at runtime. This alpha supports only plain text, URLs, file references, rich text, and HTML.
 
 ## Privacy
 
@@ -348,6 +350,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 10A: Rich text and HTML QA hardening — PasteboardDiagnostics extended with RTF/HTML fields (hasRTF, hasHTML, rtfByteCount, htmlByteCount, plainStringByteCount, firstItemTypeOrder, captureCandidate); FormattedTextExtractor enhanced to strip iframe/object/embed tags; ClipboardCapturePlanner adds browser URL heuristic (minimal HTML/RTF wrappers of plain URLs classified as URL); pasteback fallback verified; saved history hardened for formatted entries; privacy verification for no image/PDF/blob representations; 80 new tests; total 488 tests passing
 - [x] Phase 11: Signed alpha distribution hardening — version/build-number management (version-info.sh, CFBundleVersion auto-set from git commit count), release manifest generation (manifest.example.json), signing script post-sign audit (get-task-allow, network entitlements, hardened runtime, signature authority, secure timestamp checks), DMG script hardening (SHA-256 checksum, build-number versioned filename, signed app detection warning), notarization script result checking with log instructions, staple-and-verify trap cleanup and pass/fail summary, end-to-end create-signed-release.sh with credential gating (ALLOW_UNNOTARIZED_ALPHA), verify-release.sh --app/--dmg support with strict mode, DMG verification with trap-mounted app checks, signed alpha QA template (22 test sections), uninstall/reset docs, updated Release/README with credential setup guide, updated ARCHITECTURE.md and TESTING.md
 - [x] Phase 11A: Alpha QA execution and release preparation — QA results documented in `QA/Results-Phase-11A-Alpha-0.1.0.md` (20/22 sections PASS, 0 FAIL, signing/notarization BLOCKED), alpha tester instructions in `Release/Alpha-0.1.0-Tester-Instructions.md`, alpha release notes in `Release/Alpha-0.1.0-Release-Notes.md`, no P0/P1 release-blocking bugs found, P2 issues documented, signing/notarization confirmed BLOCKED pending Apple Developer credentials, local release rehearsal passes, README/Release README/ARCHITECTURE/TESTING updated for Phase 11A
+- [x] Phase 12: Image/PDF/blob capture design proposal — comprehensive design document (`Docs/Phase-12-Image-PDF-Blob-Design.md`), design review checklist (`Docs/Phase-12-Design-Review-Checklist.md`), updated ARCHITECTURE.md, README.md, and TESTING.md. **Design-only — no runtime implementation.** Recommends file-based blob storage + SwiftData metadata (Option B), images first (Phase 13), PDFs second (Phase 14), arbitrary blobs deferred. No OCR, no image analysis, explicit save only, 10 MB session / 25 MB saved caps.
 
 ## Shortcut Customization
 
@@ -422,6 +425,7 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 ### Current limitations
 
 - Text, URL, file-reference, rich text, and HTML capture only (no images, PDFs, or arbitrary blobs)
+- **Image/PDF/blob capture is not implemented.** A design proposal exists at `Docs/Phase-12-Image-PDF-Blob-Design.md`.
 - No image, PDF, or blob capture
 - No file contents reading
 - No webpage metadata fetching (URLs are not fetched — no network requests)

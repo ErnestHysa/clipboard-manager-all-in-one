@@ -191,6 +191,46 @@ contradicts this checklist, this section is authoritative.
 
 ---
 
+## Phase 12 Design Completed — Image / PDF / Blob Capture
+
+**Status:** DESIGN COMPLETED — no runtime implementation.
+
+Phase 12 is a design-only phase that produced a comprehensive design
+proposal for future image, PDF, and blob capture support.
+
+**What was done:**
+- Detailed design document created at `Docs/Phase-12-Image-PDF-Blob-Design.md` (16 sections: executive summary, current formats, proposed formats, pasteboard type matrix, storage model options, privacy model, UX model, saved history model, preview/thumbnail strategy, pasteback strategy, hashing/dedup strategy, limits and guardrails, migration strategy, testing strategy, risks and mitigations, recommended implementation phases, final recommendation).
+- Design review checklist created at `Docs/Phase-12-Design-Review-Checklist.md` (9 sections: privacy, storage, deletion semantics, UX, pasteback, tests planned, docs planned, implementation split, sign-off).
+- Updated `ARCHITECTURE.md` (this section), `README.md`, and `TESTING.md`.
+
+**Key design decisions:**
+- **Storage:** File-based blobs under `Application Support/Blobs/` + SwiftData metadata (Option B). Never store blobs inside SwiftData.
+- **Scope:** Images first (TIFF, PNG, JPEG), PDFs second, arbitrary blobs deferred past v1 or opt-in only.
+- **Privacy:** No OCR, no image analysis, no metadata extraction, explicit save only, session cache under Caches, opt-in capture mode.
+- **Size caps:** 10 MB session per item, 25 MB saved per item, 250 MB total saved blob warning.
+- **Thumbnails:** 256px JPEG/PNG, generated in background, cached separately.
+
+**What was NOT implemented (explicitly deferred):**
+- No image capture at runtime.
+- No PDF capture at runtime.
+- No arbitrary blob capture at runtime.
+- No runtime capture behavior changes.
+- No SwiftData model changes.
+- No preview/thumbnail rendering.
+- No new file storage.
+- No new product features.
+
+**Recommended implementation path:**
+- Phase 13: Image capture (TIFF, PNG, JPEG) — ✅ Recommended next step after design review.
+- Phase 14: PDF capture.
+- Phase 15: Polish (HEIC, GIF, BMP, storage warnings).
+- Phase 16: Arbitrary blob capture (conditional, v2+).
+
+**Current supported types remain unchanged:**
+Plain text, URL, file reference, rich text (RTF), HTML.
+
+---
+
 ## Table of Contents
 
 1. [Product Vision](#1-product-vision)

@@ -561,6 +561,26 @@ If second-Mac QA is not available, record as **BLOCKED** in the QA results.
 > require credentials exit clearly when credentials are absent. All local-safe
 > scripts run without credentials.
 
+### Phase 12 — Design Only (No QA Required)
+
+> **Phase 12** is a design-only phase for image/PDF/blob capture. No runtime
+> implementation was performed. No manual runtime QA is required for image,
+> PDF, or blob capture at this stage.
+>
+> Future QA areas for image/PDF/blob capture are listed in the design
+> document: `Docs/Phase-12-Image-PDF-Blob-Design.md` (Section 14 — Testing
+> Strategy). This includes unit tests for type detection, size caps, blob
+> hash computation, blob file write/delete, missing blob handling, storage
+> inspector, clear all data cleanup, saved history blob metadata, pasteboard
+> writer image/PDF fallback, and omission reasons. Manual QA areas include
+> image capture from Preview/Safari/Photos/screenshot, PDF capture, pasteback
+> into various apps, save/persistence/delete/clear cycles, storage warnings,
+> large image rejection, and privacy verification (no OCR, no network, no
+> auto-persist, no metadata extraction).
+>
+> **No image/PDF/blob capture is implemented at runtime.** The current alpha
+> still supports only plain text, URLs, file references, rich text, and HTML.
+
 ### Verified scripts (local-safe, no credentials needed)
 
 | Script | Expected |
