@@ -40,6 +40,12 @@ mkdir -p "$LOG_DIR"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 LOG_FILE="$LOG_DIR/notarize-${TIMESTAMP}.log"
 
+# Temporarily disable pipefail so we can capture notarytool's exit code
+# and print recovery instructions. With pipefail enabled, set -e would
+# exit the script immediately if notarytool fails, before the error
+# handling below runs.
+set +o pipefail
+
 if [ -n "${NOTARY_PROFILE:-}" ]; then
     echo "=== Notarizing with keychain profile ==="
     echo "Profile: $NOTARY_PROFILE"
@@ -49,6 +55,7 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     xcrun notarytool submit "$DMG_PATH" \
         --keychain-profile "$NOTARY_PROFILE" \
         --wait 2>&1 | tee "$LOG_FILE"
+    NOTARY_EXIT=${PIPESTATUS[0]}
 elif [ -n "${APPLE_ID:-}" ] && [ -n "${TEAM_ID:-}" ] && [ -n "${APP_SPECIFIC_PASSWORD:-}" ]; then
     echo "=== Notarizing with Apple ID credentials ==="
     echo "Apple ID: $APPLE_ID"
@@ -62,6 +69,7 @@ elif [ -n "${APPLE_ID:-}" ] && [ -n "${TEAM_ID:-}" ] && [ -n "${APP_SPECIFIC_PAS
         --team-id "$TEAM_ID" \
         --password "$APP_SPECIFIC_PASSWORD" \
         --wait 2>&1 | tee "$LOG_FILE"
+    NOTARY_EXIT=${PIPESTATUS[0]}
 else
     echo "ERROR: Notarization credentials not configured."
     echo ""
@@ -79,8 +87,25 @@ else
     exit 1
 fi
 
+set -o pipefail
+
+# Check notarization result.
+
 echo ""
-echo "=== Notarization submission complete ==="
-echo "Log saved to: $LOG_FILE"
-echo ""
-echo "Next: ./Scripts/release/staple-and-verify.sh \"$DMG_PATH\""
+if [ "$NOTARY_EXIT" -eq 0 ]; then
+    echo "=== Notarization submission complete (accepted) ==="
+    echo "Log saved to: $LOG_FILE"
+    echo ""
+    echo "Next: ./Scripts/release/staple-and-verify.sh \"$DMG_PATH\""
+else
+    echo ""
+    echo "=== Notarization submission failed (exit code: $NOTARY_EXIT) ==="
+    echo "Log saved to: $LOG_FILE"
+    echo ""
+    echo "To view the detailed notarization log:"
+    echo "  xcrun notarytool log <submission-id> --keychain-profile \"$NOTARY_PROFILE\""
+    echo ""
+    echo "Or fetch the log with:"
+    echo "  xcrun notarytool log <submission-id> --apple-id you@example.com --team-id XXXXXXXXXX --password your-app-specific-password"
+    exit 1
+fi

@@ -8,16 +8,42 @@ set -euo pipefail
 #
 # Usage:
 #   ./Scripts/release/verify-release.sh [path-to-app]
+#   ./Scripts/release/verify-release.sh --app path/to/App.app --dmg path/to/App.dmg
 #
 # If no path is given, checks Release/staging then .build.
 #
-# Set RELEASE_STRICT=1 to fail on unsigned or ad-hoc signatures (release gate).
+# Modes:
+#   Default (RELEASE_STRICT=0): ad-hoc signature allowed, no notarization required
+#   Strict (RELEASE_STRICT=1): Developer ID required, hardened runtime required,
+#     no get-task-allow, no network entitlements, spctl assessment required
 
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 APP_NAME="ClipboardManagerAllInOne"
 
-# Resolve app path.
-APP_PATH="${1:-}"
+# Parse arguments.
+APP_PATH=""
+DMG_PATH=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --app)
+            APP_PATH="$2"
+            shift 2
+            ;;
+        --dmg)
+            DMG_PATH="$2"
+            shift 2
+            ;;
+        *)
+            if [ -z "$APP_PATH" ]; then
+                APP_PATH="$1"
+            fi
+            shift
+            ;;
+    esac
+done
+
+# Resolve app path if not explicitly given.
 if [ -z "$APP_PATH" ]; then
     for candidate in \
         "$PROJECT_DIR/Release/staging/${APP_NAME}.app" \
@@ -32,7 +58,13 @@ fi
 if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
     echo "ERROR: No app bundle found."
     echo "Run ./Scripts/release/build-release.sh or ./Scripts/build-app.sh first."
-    echo "Or pass an explicit path: $0 <path-to-app>"
+    echo "Or pass: $0 --app <path-to-app> [--dmg <path-to-dmg>]"
+    exit 1
+fi
+
+# If --dmg is given, verify it exists.
+if [ -n "$DMG_PATH" ] && [ ! -f "$DMG_PATH" ]; then
+    echo "ERROR: DMG not found at $DMG_PATH"
     exit 1
 fi
 
@@ -124,6 +156,36 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Hardened runtime check (strict mode)
+# ---------------------------------------------------------------------------
+echo ""
+echo "--- Hardened runtime ---"
+if echo "$SIG_INFO" | grep -q "flags=0x[0-9a-f]*.*runtime"; then
+    pass "Hardened runtime enabled"
+else
+    if [ "$STRICT" = "1" ]; then
+        fail "Hardened runtime enabled (not detected)"
+    else
+        info "Hardened runtime not detected (not strict mode)"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# Secure timestamp check (strict mode)
+# ---------------------------------------------------------------------------
+echo ""
+echo "--- Secure timestamp ---"
+if echo "$SIG_INFO" | grep -q "Timestamp="; then
+    pass "Secure timestamp present"
+else
+    if [ "$STRICT" = "1" ]; then
+        fail "Secure timestamp present (not detected)"
+    else
+        info "Secure timestamp not detected (not strict mode)"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Entitlements audit
 # ---------------------------------------------------------------------------
 echo ""
@@ -141,7 +203,11 @@ else
     pass "No network entitlements"
 fi
 if echo "$ENT_DUMP" | grep -q "com.apple.security.get-task-allow"; then
-    info "get-task-allow present (allows debugger attachment)"
+    if [ "$STRICT" = "1" ]; then
+        fail "get-task-allow absent (present — debugger attachable)"
+    else
+        info "get-task-allow present (allows debugger attachment)"
+    fi
 else
     pass "get-task-allow absent (hardened runtime compatible)"
 fi
@@ -186,6 +252,82 @@ if open "$APP_PATH" 2>/dev/null; then
     pkill -x "$APP_NAME" 2>/dev/null || true
 else
     info "Could not launch app (may require a GUI session)"
+fi
+
+# ---------------------------------------------------------------------------
+# DMG verification (if provided)
+# ---------------------------------------------------------------------------
+if [ -n "$DMG_PATH" ]; then
+    echo ""
+    echo "--- DMG verification ---"
+
+    DMG_NAME="$(basename "$DMG_PATH")"
+
+    # Check SHA-256 companion file.
+    SHA256_FILE="${DMG_PATH}.sha256"
+    if [ -f "$SHA256_FILE" ]; then
+        DMG_STORED_SHA="$(cat "$SHA256_FILE" | awk '{print $1}')"
+        DMG_CURRENT_SHA="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
+        if [ "$DMG_STORED_SHA" = "$DMG_CURRENT_SHA" ]; then
+            pass "DMG checksum matches .sha256 file"
+        else
+            fail "DMG checksum matches .sha256 file"
+        fi
+    else
+        info "No .sha256 companion file found"
+    fi
+
+    # Mount DMG read-only and verify app inside.
+    echo ""
+    echo "--- Mounting DMG for app verification ---"
+    MOUNT_POINT="$(hdiutil attach "$DMG_PATH" -nobrowse -readonly 2>/dev/null | grep "/Volumes/" | awk '{print $NF}' | tail -1 || true)"
+
+    if [ -n "${MOUNT_POINT:-}" ]; then
+        # Trap cleanup — always detach on exit.
+        trap 'hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true' EXIT
+
+        APP_IN_DMG="$MOUNT_POINT/${APP_NAME}.app"
+        if [ -d "$APP_IN_DMG" ]; then
+            pass "App found inside DMG"
+
+            # Verify app inside DMG.
+            echo ""
+            echo "--- Code signature (app in DMG) ---"
+            if codesign --verify --deep --strict --verbose=2 "$APP_IN_DMG" 2>&1; then
+                pass "App in DMG signature verifies"
+            else
+                fail "App in DMG signature verifies"
+            fi
+
+            if [ "$STRICT" = "1" ]; then
+                echo ""
+                echo "--- Gatekeeper assessment (app in DMG) ---"
+                if spctl --assess --type execute --verbose "$APP_IN_DMG" 2>&1; then
+                    pass "App in DMG passes spctl (Gatekeeper)"
+                else
+                    fail "App in DMG passes spctl (Gatekeeper)"
+                fi
+
+                echo ""
+                echo "--- Gatekeeper assessment (DMG) ---"
+                if spctl --assess --type open --context context:primary-signature --verbose "$DMG_PATH" 2>&1; then
+                    pass "DMG passes spctl (Gatekeeper)"
+                else
+                    fail "DMG passes spctl (Gatekeeper)"
+                fi
+            else
+                info "Gatekeeper checks skipped (set RELEASE_STRICT=1 for strict mode)"
+            fi
+        else
+            fail "App found inside DMG"
+        fi
+
+        # Detach now (trap will clean up on failure too).
+        hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+        trap - EXIT
+    else
+        fail "Mount DMG for verification"
+    fi
 fi
 
 # ---------------------------------------------------------------------------

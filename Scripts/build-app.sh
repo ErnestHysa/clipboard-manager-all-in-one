@@ -36,6 +36,17 @@ if ! /usr/libexec/PlistBuddy -c "Print :LSUIElement" "$PLIST" 2>/dev/null | grep
     exit 1
 fi
 
+# Compute build number from git commit count (stable, monotonically increasing).
+# Falls back to the source Info.plist CFBundleVersion value if git is unavailable.
+GIT_COMMIT_COUNT="$(git -C "$PROJECT_DIR" rev-list --count HEAD 2>/dev/null || echo "")"
+if [ -n "$GIT_COMMIT_COUNT" ] && [ "$GIT_COMMIT_COUNT" -gt 0 ] 2>/dev/null; then
+    BUILD_NUMBER="$GIT_COMMIT_COUNT"
+else
+    BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST" 2>/dev/null || echo "1")"
+fi
+
+echo "Build number: $BUILD_NUMBER"
+
 # Remove old bundle
 rm -rf "$APP_BUNDLE"
 
@@ -46,8 +57,9 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 # Copy executable into Contents/MacOS
 cp "$EXECUTABLE" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
-# Copy Info.plist into Contents/
+# Copy Info.plist into Contents/ and update CFBundleVersion
 cp "$PLIST" "$APP_BUNDLE/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP_BUNDLE/Contents/Info.plist"
 
 # Copy any resources from Resources/ (excluding Info.plist) into Contents/Resources
 if [ -d "$PROJECT_DIR/Resources" ]; then

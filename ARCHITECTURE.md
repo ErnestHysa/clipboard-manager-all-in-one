@@ -2,17 +2,17 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 9 (URL and file-reference capture)  
+**Revision reason:** Updated after Phase 11 (signed alpha distribution hardening)  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
-**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (release tooling added in Phase 7.5; actual signing/notarization requires real Apple Developer credentials)  
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; actual notarization requires Apple Developer credentials)  
 **Author context:** Solo developer  
 **Last updated:** 2026-06-16
 
 ---
 
-## 0. Implemented through Phase 10A
+## 0. Implemented through Phase 11
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -63,6 +63,19 @@ contradicts this checklist, this section is authoritative.
 - [x] Staple and verify script (`Scripts/release/staple-and-verify.sh`) — stapler + spctl + codesign
 - [x] Release verification script (`Scripts/release/verify-release.sh`) — bundle structure, signature status, entitlements audit, frameworks check, git hygiene
 - [x] Manual QA results template (`QA/Manual-QA-Phase-7.5.md`) — 18 test sections with steps/expected/actual/result/notes
+- [x] Phase 11: Version/build-number management — `Scripts/release/version-info.sh` prints version, build, commit, dirty/clean; `CFBundleVersion` automatically set from git commit count in `build-app.sh`
+- [x] Phase 11: Release manifest — `Release/manifest.example.json` format reference; `create-signed-release.sh` generates `Release/manifest.json` with app name, bundle ID, version, build, git commit, dirty state, build date, DMG SHA-256, signing identity, notarization status, staple status, entitlements summary, minimum macOS version
+- [x] Phase 11: Signing script hardened — `sign-app.sh` accepts explicit app path argument; post-sign audit: get-task-allow check, network entitlements check, hardened runtime detection, authority=Developer ID Application check, secure timestamp check; recovery instructions printed on failure
+- [x] Phase 11: DMG script hardened — SHA-256 checksum companion file (`.dmg.sha256`); versioned filename `ClipboardManagerAllInOne-<version>-<build>.dmg`; signed app detection warning; build number from embedded Info.plist
+- [x] Phase 11: Notarization script hardened — notarytool exit code checking; clear pass/fail output; log retrieval instructions on failure
+- [x] Phase 11: Staple-and-verify script hardened — trap cleanup ensuring DMG always unmounts; structured pass/fail summary; app-in-DMG spctl and codesign checks
+- [x] Phase 11: End-to-end release script — `Scripts/release/create-signed-release.sh` (set -euo pipefail, test→build→sign→DMG→notarize→staple→manifest); credential-gated (stops without Developer ID cert; allows signed-only with ALLOW_UNNOTARIZED_ALPHA=1; never silently produces unsigned release-looking artifact)
+- [x] Phase 11: Verify-release.sh hardened — `--app`/`--dmg` argument support; DMG verification (mount with trap, codesign+spctl on app inside DMG, DMG checksum check); strict mode (RELEASE_STRICT=1 requires Developer ID, hardened runtime, secure timestamp, no get-task-allow, no network, spctl assessment); local mode (RELEASE_STRICT=0 allows ad-hoc/unsigned)
+- [x] Phase 11: Signed alpha QA template — `QA/Manual-QA-Phase-11-Signed-Alpha.md` (22 test sections with tester info, steps/expected/actual/result/notes)
+- [x] Phase 11: Uninstall/reset docs in README and Release/README
+- [x] Phase 11: Updated Release/README with prerequisites, credential setup, full release flow, version info, credential-gated behavior table
+- [x] Phase 11: Updated README with alpha status, supported/unsupported capture types, build and distribution instructions, current limitations
+- [x] Phase 11: .gitignore updated to exclude manifest.json and .sha256 files
 - [x] Local unsigned builds remain the default and unchanged
 - [x] Phase 8A: Quick Switcher row action targeting fixed — row body and star are now sibling buttons with independent hit targets; the star no longer triggers the primary paste/copy action, never closes the panel, and never invokes PasteController/PasteboardWriter/FloatingPanelController.hide()
 - [x] `QuickSwitcherRowAction` enum — first-class model separating `.performPrimary`, `.toggleSaved`, `.removeSaved`, and `.deleteFromSession` so save and primary cannot be wired into the same callback
@@ -89,7 +102,7 @@ contradicts this checklist, this section is authoritative.
 - [ ] Multi-paste mode
 - [x] Shortcut recorder (implemented in Phase 8C — local key capture in Preferences only, no Input Monitoring)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
-- [ ] Completed Developer ID signing / notarization (scripts exist in Phase 7.5 but have not been run with real credentials — the app is not yet notarized or Gatekeeper-verified)
+- [ ] Actual notarization with real credentials (scripts are complete but have not been executed with Apple Developer credentials — the app has not been submitted for notarization)
 - [ ] Encryption at rest
 - [ ] Crash session restoration
 - [ ] Favorites, pins, collections, tags
@@ -151,7 +164,17 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 11: signed alpha distribution / Developer ID notarization, or Phase 11: image/PDF/blob design proposal only (not implementation). Phase 10A is complete — rich text and HTML capture has been hardened with improved diagnostics, extraction safety, capture priority heuristics, pasteback fallback verification, and comprehensive test coverage (>450 tests).
+**Phase 11 limitations:**
+- The app is **not yet actually notarized**. All notarization scripts are complete and credential-gated, but have not been executed with real Apple Developer credentials.
+- The app has **not been verified through Gatekeeper** on a signed/notarized artifact.
+- The app is **not Mac App Store ready** — no sandboxing, no App Store entitlements.
+- **No Sparkle or auto-update** is present.
+- **Local ad-hoc development builds still work** — the signed release flow is optional and credential-gated.
+- No new clipboard capture types were added in Phase 11.
+
+**Next recommended phase:**
+- **Phase 11A: signed alpha QA fixes** — if running the signed alpha QA template surfaces bugs, those take priority.
+- **Phase 12: image/PDF/blob design proposal** — only after distribution QA passes on the signed alpha.
 
 ---
 
@@ -2663,6 +2686,76 @@ Reference links:
 - https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp
 
 ---
+
+## Phase 11 Summary
+
+Phase 11 is a distribution-hardening phase. It does NOT add new clipboard
+capture types (no image, PDF, blob). It makes the existing app ready for real
+signed alpha distribution outside the Mac App Store.
+
+### What changed
+
+1. **Version/build-number management** — `version-info.sh` reads CFBundleShortVersionString,
+   CFBundleVersion, git commit, and dirty/clean state. `build-app.sh` auto-sets
+   CFBundleVersion from `git rev-list --count HEAD`.
+
+2. **Release manifest** — `create-signed-release.sh` generates `Release/manifest.json`
+   with all metadata (app name, bundle ID, version, build, git commit, dirty state,
+   build date, DMG path, DMG SHA-256, signing identity, notarization status, staple
+   status, entitlements summary, minimum macOS version). `Release/manifest.example.json`
+   documents the format.
+
+3. **Signing script hardened** — `sign-app.sh` accepts explicit app path argument.
+   Post-sign audit checks: get-task-allow absent, no network entitlements, hardened
+   runtime enabled, authority is Developer ID Application, secure timestamp present.
+   Recovery instructions printed on any failure.
+
+4. **DMG script hardened** — SHA-256 checksum companion file (`.dmg.sha256`).
+   Versioned filename `ClipboardManagerAllInOne-<version>-<build>.dmg`. Signed app
+   detection warning (tells user if the app is ad-hoc/unsigned).
+
+5. **Notarization script hardened** — notarytool exit code checking. Clear pass/fail
+   output. Log retrieval instructions printed on failure. Does NOT use altool.
+
+6. **Staple-and-verify script hardened** — trap cleanup ensures DMG always unmounts.
+   Structured pass/fail summary. App-in-DMG spctl and codesign verification.
+
+7. **End-to-end release script** — `create-signed-release.sh` runs the full flow:
+   test→build→sign→DMG→notarize→staple→manifest. Credential-gated: stops without
+   Developer ID cert; allows signed-only DMG with `ALLOW_UNNOTARIZED_ALPHA=1`;
+   never silently produces an unsigned release-looking artifact.
+
+8. **Verify-release.sh hardened** — `--app`/`--dmg` argument support. DMG verification
+   (mount with trap, codesign+spctl checks on app inside DMG, DMG checksum). Strict
+   mode (`RELEASE_STRICT=1`) requires Developer ID, hardened runtime, secure timestamp,
+   no get-task-allow, no network entitlements, spctl assessment. Local mode
+   (`RELEASE_STRICT=0`) allows ad-hoc/unsigned.
+
+9. **Documentation** — README updated with alpha status, build/distribution instructions,
+   uninstall steps. Release/README updated with prerequisites, credential setup guide,
+   full release flow, version info, credential-gated behavior table. ARCHITECTURE.md
+   updated to reflect Phase 11 completion. TESTING.md updated with release script
+   verification section.
+
+10. **Signed alpha QA template** — `QA/Manual-QA-Phase-11-Signed-Alpha.md` with 22 test
+    sections covering DMG open, drag to Applications, Gatekeeper, menu bar, onboarding,
+    capture, Quick Switcher, shortcut customization, Copy Only, Automatic Paste,
+    Launch at Login, Saved History, Clear All Data, URL, file reference, rich text,
+    HTML, app exclusions, reboot, upgrade, and uninstall — all with steps/expected/
+    actual/result/notes fields.
+
+### What did NOT change
+
+- No new clipboard capture types (no image, PDF, blob).
+- No auto-update (no Sparkle).
+- No analytics or crash reporting.
+- No iCloud sync or networking.
+- No third-party runtime dependencies.
+- Local ad-hoc development builds still work.
+- All 488 tests still pass.
+- No Mac App Store readiness — the app is not sandboxed.
+- No actual notarization has been performed — scripts are credential-gated and
+  complete, but require real Apple Developer credentials to execute.
 
 ## Final Assessment
 

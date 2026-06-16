@@ -506,6 +506,63 @@ Note: This is listed as a manual/edge-case TODO because reliably corrupting the 
 
 ---
 
+## Phase 11 Signed Alpha — Release Script Verification
+
+> **Phase 11** hardens the signed alpha distribution flow. All scripts that
+> require credentials exit clearly when credentials are absent. All local-safe
+> scripts run without credentials.
+
+### Verified scripts (local-safe, no credentials needed)
+
+| Script | Expected |
+|--------|----------|
+| `./Scripts/release/version-info.sh` | Prints version, build, commit, dirty/clean, min macOS |
+| `./Scripts/release/build-release.sh` | Passes tests, builds staging app |
+| `./Scripts/release/make-dmg.sh` | Creates versioned DMG with .sha256 checksum |
+| `./Scripts/release/verify-release.sh` | Passes all checks on local build |
+| `RELEASE_STRICT=1 ./Scripts/release/verify-release.sh` | Fails on unsigned (local builds are ad-hoc) |
+| `./Scripts/install-local-qa.sh` | Installs to ~/Applications with ad-hoc signature |
+
+### Credential-gated verification (exits cleanly without credentials)
+
+| Script | Expected |
+|--------|----------|
+| `./Scripts/release/sign-app.sh` (no DEVID) | Exits with setup instructions |
+| `./Scripts/release/notarize-dmg.sh Release/*.dmg` (no creds) | Exits with credential setup instructions |
+| `./Scripts/release/create-signed-release.sh` (no DEVID) | Exits with setup instructions (no misleading artifact) |
+| `ALLOW_UNNOTARIZED_ALPHA=1 ./Scripts/release/create-signed-release.sh` (no DEVID) | Exits at signing step (no misleading artifact) |
+
+### What requires real credentials (not testable locally)
+
+- `codesign` with a Developer ID Application certificate
+- `notarytool submit` to Apple's notarization service
+- `stapler staple` on a notarized DMG
+- `spctl --assess` passing on a signed, notarized, stapled DMG
+
+See [Release/README.md](Release/README.md) for the full signed release flow
+and [QA/Manual-QA-Phase-11-Signed-Alpha.md](QA/Manual-QA-Phase-11-Signed-Alpha.md)
+for the signed alpha QA template.
+
+### Phase 11 regression
+
+- [ ] `swift test` passes (488 tests)
+- [ ] `./Scripts/build-app.sh` produces a valid .app bundle
+- [ ] `./Scripts/release/build-release.sh` succeeds
+- [ ] `./Scripts/release/version-info.sh` prints correct info
+- [ ] `./Scripts/release/make-dmg.sh` creates DMG with version+build in filename and .sha256
+- [ ] `./Scripts/release/verify-release.sh` passes on local build
+- [ ] `RELEASE_STRICT=1 ./Scripts/release/verify-release.sh` correctly flags ad-hoc signature as FAIL
+- [ ] `./Scripts/install-local-qa.sh` installs successfully
+- [ ] Signing script exits cleanly without DEVELOPER_ID_APPLICATION
+- [ ] Notarization script exits cleanly without credentials
+- [ ] End-to-end script exits cleanly without Developer ID cert
+- [ ] No new dependencies
+- [ ] No generated release artifacts committed (.dmg, manifest.json, .sha256, staging/, dmg-staging/, notary-logs/)
+- [ ] `Release/manifest.example.json` IS committed (format reference)
+- [ ] App still launches and captures clipboard after rebuild
+
+---
+
 ## Phase 7.5 Release QA
 
 Phase 7.5 adds release tooling (signing, notarization, DMG packaging, verification)
@@ -521,11 +578,13 @@ and notarization exit cleanly with instructions if credentials are absent.
 | Script | Purpose |
 |--------|---------|
 | `build-release.sh` | Runs swift test + build-app.sh, copies app to Release/staging/ |
+| `version-info.sh` | Prints version, build, commit, dirty/clean metadata |
 | `sign-app.sh` | Signs with Developer ID Application + Hardened Runtime (requires `DEVELOPER_ID_APPLICATION`) |
-| `make-dmg.sh` | Creates a compressed read-only DMG with Applications symlink |
+| `make-dmg.sh` | Creates a compressed read-only DMG with Applications symlink + SHA-256 checksum |
 | `notarize-dmg.sh` | Submits DMG to Apple via notarytool (requires credentials) |
 | `staple-and-verify.sh` | Staples notarization ticket, validates with spctl + codesign |
-| `verify-release.sh` | Verifies bundle structure, signature, entitlements, frameworks |
+| `verify-release.sh` | Verifies bundle structure, signature, entitlements, frameworks, DMG |
+| `create-signed-release.sh` | End-to-end flow: test→build→sign→DMG→notarize→staple→manifest |
 
 See [Release/README.md](Release/README.md) for the full signed release flow.
 

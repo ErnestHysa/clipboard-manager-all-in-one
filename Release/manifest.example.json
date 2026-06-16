@@ -1,0 +1,16 @@
+{
+  "appName": "Clipboard Manager All In One",
+  "bundleIdentifier": "com.local.clipboard-manager-all-in-one",
+  "version": "0.1.0",
+  "build": "1",
+  "gitCommit": "abc1234",
+  "gitDirty": false,
+  "buildDateUTC": "2026-06-16T00:00:00Z",
+  "appPath": "Release/staging/ClipboardManagerAllInOne.app",
+  "dmgPath": "Release/ClipboardManagerAllInOne-0.1.0-1.dmg",
+  "dmgSHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "signingIdentity": "Developer ID Application: Your Name (TEAMID)",
+  "notarizationStatus": "not_submitted",
+  "entitlements": "minimal — no get-task-allow, no network, no sandbox",
+  "minimumMacOSVersion": "15.0"
+}

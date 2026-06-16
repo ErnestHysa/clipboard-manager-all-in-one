@@ -2,6 +2,8 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
+**Current app status:** Alpha-ready feature set, signed distribution prep (Phase 11). All capture types (plain text, URL, file reference, rich text, HTML) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. 488 tests pass.
+
 ## What This App Does
 
 A working clipboard history picker with privacy controls and app exclusions:
@@ -35,7 +37,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 10)
+## Current Scope (Phase 11)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Plain text, URL, file-reference, rich text, and HTML clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -153,7 +155,7 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 ## Supported Capture Types
 
-Phase 10 supports five capture types with priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text.
+Phase 11 supports five capture types with priority: file references > URL type > rich text/RTF > HTML > plain text URL > plain text.
 
 | Kind | Icon | Capture Source | Storage |
 |---|---|---|---|
@@ -342,6 +344,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 9A: URL and file-reference QA hardening
 - [x] Phase 10: Rich text and HTML capture — RTF/HTML read from pasteboard, safe plain-text extraction via FormattedTextExtractor, capture priority extended (RTF beats HTML, both beat plain text URL), 1 MB safety cap, formatted hash includes RTF/HTML data for deduplication, pasteback preserves formatting, saved history stores RTF/HTML data, doc.richtext icon for formatted entries, "Rich Text" / "HTML" subtitles, updated privacy copy
 - [x] Phase 10A: Rich text and HTML QA hardening — PasteboardDiagnostics extended with RTF/HTML fields (hasRTF, hasHTML, rtfByteCount, htmlByteCount, plainStringByteCount, firstItemTypeOrder, captureCandidate); FormattedTextExtractor enhanced to strip iframe/object/embed tags; ClipboardCapturePlanner adds browser URL heuristic (minimal HTML/RTF wrappers of plain URLs classified as URL); pasteback fallback verified; saved history hardened for formatted entries; privacy verification for no image/PDF/blob representations; 80 new tests; total 488 tests passing
+- [x] Phase 11: Signed alpha distribution hardening — version/build-number management (version-info.sh, CFBundleVersion auto-set from git commit count), release manifest generation (manifest.example.json), signing script post-sign audit (get-task-allow, network entitlements, hardened runtime, signature authority, secure timestamp checks), DMG script hardening (SHA-256 checksum, build-number versioned filename, signed app detection warning), notarization script result checking with log instructions, staple-and-verify trap cleanup and pass/fail summary, end-to-end create-signed-release.sh with credential gating (ALLOW_UNNOTARIZED_ALPHA), verify-release.sh --app/--dmg support with strict mode, DMG verification with trap-mounted app checks, signed alpha QA template (22 test sections), uninstall/reset docs, updated Release/README with credential setup guide, updated ARCHITECTURE.md and TESTING.md
 
 ## Shortcut Customization
 
@@ -369,9 +372,9 @@ See [TESTING.md](TESTING.md) for the manual QA checklist.
 - macOS 15 Sequoia or later
 - Swift 6 / Xcode 16 toolchain
 
-## Build Status
+## Build & Distribution
 
-Local unsigned builds are the default and always work:
+### Local development (unsigned, always works)
 
 ```
 swift test
@@ -379,25 +382,54 @@ swift test
 open .build/ClipboardManagerAllInOne.app
 ```
 
-Release packaging scripts exist in `Scripts/release/` for Developer ID signing,
-DMG creation, notarization, and Gatekeeper verification. These are optional —
-they require real Apple Developer credentials and do not affect local builds.
+### Local QA (stable install path)
 
-Launch at Login is most reliable in a signed `.app` bundle. Unsigned local
-builds may not register with `SMAppService`.
+```bash
+./Scripts/install-local-qa.sh
+open ~/Applications/ClipboardManagerAllInOne.app
+```
 
-See [Release/README.md](Release/README.md) for the full signed release flow.
+### Signed alpha release (requires Apple Developer credentials)
+
+```bash
+# Full flow — signs, DMGs, and optionally notarizes
+export DEVELOPER_ID_APPLICATION="Developer ID Application: Your Name (TEAMID)"
+export NOTARY_PROFILE="your-keychain-profile"  # optional, for notarization
+./Scripts/release/create-signed-release.sh
+
+# Without notarization (signed DMG only):
+export DEVELOPER_ID_APPLICATION="Developer ID Application: Your Name (TEAMID)"
+ALLOW_UNNOTARIZED_ALPHA=1 ./Scripts/release/create-signed-release.sh
+```
+
+See [Release/README.md](Release/README.md) for the full signed release flow,
+including prerequisites and credential setup.
+
+### Uninstalling
+
+Quit the app. Remove:
+
+- `/Applications/ClipboardManagerAllInOne.app` (or `~/Applications/ClipboardManagerAllInOne.app`)
+- `~/Library/Application Support/com.local.clipboard-manager-all-in-one`
+- UserDefaults domain: `defaults delete com.local.clipboard-manager-all-in-one`
+- Accessibility permission (optional): `tccutil reset Accessibility com.local.clipboard-manager-all-in-one`
+
+No secure deletion is guaranteed. These are standard macOS file/user-defaults removal steps.
 
 ### Current limitations
 
 - Text, URL, file-reference, rich text, and HTML capture only (no images, PDFs, or arbitrary blobs)
+- No image, PDF, or blob capture
+- No file contents reading
+- No webpage metadata fetching (URLs are not fetched — no network requests)
+- No external resource loading from HTML
+- No auto-update mechanism (no Sparkle)
+- No analytics or crash reporting
+- No iCloud sync or networking
 - Rich text/HTML preview in Quick Switcher is plain text only
 - Formatting preservation on paste depends on target app support
-- File references store paths/URLs only — no file contents read
-- URLs are not fetched — no page titles, web requests, or internet access
-- HTML external resources are not fetched — no scripts executed
-- Naked domains (without http://) remain plain text
 - Finder paste-back is best-effort (file references may not paste as files in all apps)
+- Naked domains (without http://) remain plain text
 - No Mac App Store build
-- No auto-update mechanism
-- The app is not yet notarized — notarization scripts exist but require Apple Developer credentials to run
+- No sandboxing (the app is not sandboxed — it needs direct pasteboard, Carbon hotkey, and CGEvent access)
+- Actual notarization requires Apple Developer credentials — scripts exit cleanly with instructions when credentials are missing
