@@ -1,25 +1,32 @@
 import SwiftUI
+import AppKit
 
 /// Quick Switcher: the primary clipboard history picker interface.
 ///
 /// Hosted in an NSPanel via FloatingPanelController.
-/// Keyboard-first: type to search, arrows to navigate, Return to select, Escape to close.
-/// Phase 6: star icon per row for explicit save/unsave. Cmd+S toggles the selected row.
+/// Keyboard-first: type to search, arrows to navigate, Return to select,
+/// Cmd+S to toggle saved, Escape to close.
+///
+/// Phase 8A: row click targets are split into two sibling buttons:
+/// - The row body button performs the primary action (copy or direct paste).
+/// - The star button only toggles saved state and never performs a primary
+///   action, never closes the panel, never calls PasteboardWriter or
+///   FloatingPanelController.hide().
+///
+/// This is the fix for the QA-reported bug where clicking the star in
+/// Automatic Paste mode also triggered a paste into the previous app.
 struct QuickSwitcherView: View {
 
     @ObservedObject var sessionStore: SessionHistoryStore
     let footerHint: String
-    let onSelect: (ClipboardEntry) -> Void
+    let modeLabel: String
+    let isSavedHistoryAvailable: Bool
+    let onPrimaryAction: (ClipboardEntry) -> Void
     let onDismiss: () -> Void
-
-    /// Toggle save state for a session entry. Returns a short feedback message.
     let onToggleSave: (ClipboardEntry) -> String
-
-    /// Open the Saved History window with a pre-filled query.
+    let onRemoveSaved: (ClipboardEntry) -> String
+    let onDeleteFromSession: (ClipboardEntry) -> Void
     let onSearchSaved: (String) -> Void
-
-    /// Whether saved history is available (SwiftData). Hides star UI if not.
-    let savedAvailable: Bool
 
     private let searchService = SearchService()
 
@@ -51,6 +58,7 @@ struct QuickSwitcherView: View {
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 12)
@@ -111,17 +119,17 @@ struct QuickSwitcherView: View {
     private var listView: some View {
         ScrollViewReader { proxy in
             List(filteredEntries, selection: $selection) { entry in
-                EntryRow(
+                QuickSwitcherRow(
                     entry: entry,
-                    savedAvailable: savedAvailable,
-                    onStarTap: { toggleSave(entry) }
+                    isSelected: selection == entry.id,
+                    savedAvailable: isSavedHistoryAvailable,
+                    primaryActionLabel: modeLabel,
+                    onPrimaryAction: { onPrimaryAction(entry) },
+                    onToggleSave: { toggleSave(entry) },
+                    onRemoveSaved: { removeSaved(entry) },
+                    onDeleteFromSession: { deleteFromSession(entry) }
                 )
-                    .tag(entry.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        selection = entry.id
-                        onSelect(entry)
-                    }
+                .tag(entry.id)
             }
             .listStyle(.plain)
             .onChange(of: selection) { _, newValue in
@@ -146,9 +154,9 @@ struct QuickSwitcherView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            // Phase 6: offer saved history search when there are no session results
+            // Offer saved history search when there are no session results
             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && savedAvailable {
+                && isSavedHistoryAvailable {
                 Button("Search Saved History\u{2026}") {
                     onSearchSaved(searchText)
                 }
@@ -187,9 +195,9 @@ struct QuickSwitcherView: View {
     private func handleReturn() {
         if let selectedId = selection,
            let entry = filteredEntries.first(where: { $0.id == selectedId }) {
-            onSelect(entry)
+            onPrimaryAction(entry)
         } else if let first = filteredEntries.first {
-            onSelect(first)
+            onPrimaryAction(first)
         }
     }
 
@@ -223,6 +231,15 @@ struct QuickSwitcherView: View {
         showFeedback(message)
     }
 
+    private func removeSaved(_ entry: ClipboardEntry) {
+        let message = onRemoveSaved(entry)
+        showFeedback(message)
+    }
+
+    private func deleteFromSession(_ entry: ClipboardEntry) {
+        onDeleteFromSession(entry)
+    }
+
     private func showFeedback(_ message: String) {
         feedbackTask?.cancel()
         withAnimation {
@@ -241,49 +258,140 @@ struct QuickSwitcherView: View {
     }
 }
 
-// MARK: - Entry Row
+// MARK: - Row
 
-private struct EntryRow: View {
+/// One row in the Quick Switcher list.
+///
+/// Phase 8A: the row body and the star are **sibling** buttons, not
+/// nested. The row body is a Button that performs the primary action
+/// (copy or paste depending on mode). The star is a separate Button
+/// that only toggles saved state. This is the fix for the
+/// "star click also pastes" bug.
+///
+/// The star uses `.buttonStyle(.plain)` and an explicit 32x32 frame
+/// for a clear, native-feeling hit target. The row body button uses
+/// `.buttonStyle(.plain)` and `.contentShape(Rectangle())` so the
+/// entire content area (except the star's hit area) is clickable for
+/// the primary action.
+private struct QuickSwitcherRow: View {
+
     let entry: ClipboardEntry
+    let isSelected: Bool
     let savedAvailable: Bool
-    let onStarTap: () -> Void
+    let primaryActionLabel: String
+    let onPrimaryAction: () -> Void
+    let onToggleSave: () -> Void
+    let onRemoveSaved: () -> Void
+    let onDeleteFromSession: () -> Void
 
     private var isSaved: Bool { entry.savedEntryID != nil }
 
     var body: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.preview.title)
-                    .font(.body)
-                    .lineLimit(2)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 6) {
-                    if let appName = entry.source.displayName {
-                        Text(appName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("\u{00B7}")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Text(entry.capturedAt, style: .relative)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            // Primary action target — sibling to the star, not a parent.
+            // The List still owns the row selection (set externally).
+            Button(action: onPrimaryAction) {
+                rowContent
             }
+            .buttonStyle(.plain)
+            .contentShape(Rectangle())
+            .accessibilityLabel("\(primaryActionLabel) clipboard item")
+            .accessibilityHint(primaryActionHint)
+            .contextMenu { contextMenuItems }
 
+            // Save toggle — its own button, 32x32 hit area, sibling
+            // to the primary action button.
             if savedAvailable {
-                Button(action: onStarTap) {
+                Button(action: onToggleSave) {
                     Image(systemName: isSaved ? "star.fill" : "star")
-                        .font(.caption)
-                        .foregroundStyle(isSaved ? .yellow : .secondary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSaved ? Color.yellow : Color.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(isSaved ? "Remove from Saved" : "Save to Saved History")
+                .help(isSaved ? "Remove from Saved History" : "Save to Saved History")
+                .accessibilityLabel(isSaved ? "Remove from Saved History" : "Save item")
+                .accessibilityHint(isSaved
+                    ? "Removes this item from Saved History without pasting it"
+                    : "Saves this clipboard item to Saved History without pasting it")
+                .contextMenu { starContextMenuItems }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var rowContent: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(entry.preview.title)
+                .font(.body)
+                .lineLimit(2)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 6) {
+                if let appName = entry.source.displayName {
+                    Text(appName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("\u{00B7}")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                Text(entry.capturedAt, style: .relative)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var primaryActionHint: String {
+        primaryActionLabel.lowercased().contains("paste")
+            ? "Pastes this item into the previously active app if possible"
+            : "Copies this item to the clipboard"
+    }
+
+    // MARK: - Context menu (row body)
+
+    @ViewBuilder
+    private var contextMenuItems: some View {
+        Button(primaryActionLabel) {
+            onPrimaryAction()
+        }
+        if savedAvailable {
+            Divider()
+            if isSaved {
+                Button("Remove from Saved History") {
+                    onRemoveSaved()
+                }
+            } else {
+                Button("Save to Saved History") {
+                    onToggleSave()
+                }
+            }
+        }
+        Divider()
+        Button("Delete from Current Session", role: .destructive) {
+            onDeleteFromSession()
+        }
+    }
+
+    // MARK: - Context menu (star)
+
+    @ViewBuilder
+    private var starContextMenuItems: some View {
+        if isSaved {
+            Button("Remove from Saved History") {
+                onRemoveSaved()
+            }
+        } else {
+            Button("Save to Saved History") {
+                onToggleSave()
+            }
+        }
     }
 }

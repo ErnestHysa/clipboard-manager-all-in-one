@@ -394,6 +394,36 @@ final class AppCoordinator {
         }
     }
 
+    /// Remove the persistent saved record for a session entry, if one exists.
+    /// Used by the context menu "Remove from Saved History" item. Does NOT
+    /// perform a primary action and does NOT close the panel.
+    @discardableResult
+    func removeSaved(_ entry: ClipboardEntry) -> String {
+        guard savedStore.isAvailable else {
+            return "Saved History is unavailable"
+        }
+        guard entry.savedEntryID != nil else {
+            return "Not in Saved History"
+        }
+        do {
+            try savedStore.deleteByContentHash(entry.contentHash)
+            sessionStore.markUnsaved(contentHash: entry.contentHash)
+            return "Removed from Saved"
+        } catch {
+            return "Could not remove from Saved"
+        }
+    }
+
+    /// Remove a session entry from the in-memory session. Does NOT delete
+    /// any saved record — the saved copy (if any) survives in Saved History.
+    /// Used by the row context menu's "Delete from Current Session" item.
+    func deleteEntryFromSession(_ entry: ClipboardEntry) {
+        sessionStore.removeEntry(id: entry.id)
+        if let monitor = clipboardMonitor, monitor.mostRecentEntry?.id == entry.id {
+            monitor.mostRecentEntry = sessionStore.entries.first
+        }
+    }
+
     func showSavedHistory(query: String?) {
         let controller = SavedHistoryWindowController(
             savedStore: savedStore,

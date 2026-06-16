@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 7.5
+## 0. Implemented through Phase 8A
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -64,6 +64,12 @@ contradicts this checklist, this section is authoritative.
 - [x] Release verification script (`Scripts/release/verify-release.sh`) — bundle structure, signature status, entitlements audit, frameworks check, git hygiene
 - [x] Manual QA results template (`QA/Manual-QA-Phase-7.5.md`) — 18 test sections with steps/expected/actual/result/notes
 - [x] Local unsigned builds remain the default and unchanged
+- [x] Phase 8A: Quick Switcher row action targeting fixed — row body and star are now sibling buttons with independent hit targets; the star no longer triggers the primary paste/copy action, never closes the panel, and never invokes PasteController/PasteboardWriter/FloatingPanelController.hide()
+- [x] `QuickSwitcherRowAction` enum — first-class model separating `.performPrimary`, `.toggleSaved`, `.removeSaved`, and `.deleteFromSession` so save and primary cannot be wired into the same callback
+- [x] Footer hints updated to explicitly mention the star click and ⌘S, with separate wording for Copy Only, Automatic Paste + Accessibility, and Automatic Paste without Accessibility
+- [x] Quick Switcher row context menu — Copy/Paste, Save/Remove from Saved, Delete from Current Session; delete removes only the session row, not the saved record
+- [x] Quick Switcher accessibility polish — row body button label/hint, star button label/hint, native-feeling 32x32 star hit area
+- [x] `AppCoordinator.removeSaved(_:)` and `AppCoordinator.deleteEntryFromSession(_:)` wired into the new context menu and tested at the type level
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
@@ -133,8 +139,9 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 7.5 (manual QA + signing/notarization prep)
-or Phase 8 (shortcut customization) if QA is strong.
+**Next recommended phase:** Phase 8B (shortcut customization) if more alpha
+QA issues are not surfaced. Phase 8A deliberately did not add a shortcut
+recorder; that is Phase 8B scope.
 
 ---
 
@@ -2671,3 +2678,107 @@ Two candidates, chosen based on urgency:
 ---
 
 *End of ARCHITECTURE.md — revised v1.1*
+
+---
+
+## Phase 8A Summary
+
+Phase 8A is a Quick Switcher interaction polish + correctness phase.
+No new product area is added. The only user-visible behavior change is
+the fix for the QA-reported "clicking the star in Automatic Paste mode
+also pastes the item" bug, plus clearer footer hints and a right-click
+context menu.
+
+### What changed
+
+1. **Row click target separation.** The row body and the star are now
+   sibling `Button` views, not nested. The row body button has
+   `.buttonStyle(.plain)` + `.contentShape(Rectangle())` and dispatches
+   the primary action (copy or direct paste). The star is a separate
+   `Button` with a 32x32 hit area, sibling to the primary button, and
+   dispatches only the save toggle.
+2. **No more parent `.onTapGesture`.** The previous implementation
+   attached `.onTapGesture` to the row container, which fired on the
+   entire row rectangle including on top of the star button. That is
+   what caused the "star click also pastes" behavior. The new
+   implementation has no row-level tap gesture — only the two buttons.
+3. **`QuickSwitcherRowAction` enum.** A new first-class model with
+   `.performPrimary`, `.toggleSaved`, `.removeSaved`, and
+   `.deleteFromSession` cases. Primary and save are wired to
+   independent callbacks in `AppCoordinator`, so a save toggle can
+   never be unified with a primary action by accident. The enum
+   carries a `feedbackMessage` for the UI.
+4. **Footer hints are now explicit.** Three different hints per
+   `(pasteMode, accessibilityTrusted)` combination:
+   - Copy Only: `Click item to copy \u{2022} Click star to save \u{2022} \u{2318}S saves selected`
+   - Automatic Paste + Accessibility: `Click item to paste \u{2022} Click star to save \u{2022} \u{2318}S saves selected`
+   - Automatic Paste without Accessibility: `Click item to copy \u{2014} Accessibility needed for automatic paste \u{2022} Click star to save`
+5. **Context menu.** Right-click a row body to get Copy/Paste, Save/Remove
+   from Saved, Delete from Current Session. Right-click the star to get
+   a smaller Save/Remove menu. Save/Remove from Saved in the context
+   menu never triggers a primary action.
+6. **Accessibility labels and hints.** The row body and the star each
+   have their own label + hint. VoiceOver users can activate them
+   independently. The labels change based on mode and saved state.
+7. **Transient feedback in the footer.** "Saved" / "Removed from Saved"
+   briefly replaces the item count in the footer for ~1.5s. The panel
+   does not close and the cursor does not move.
+
+### What did NOT change
+
+- Saved history remains explicit opt-in.
+- Current session remains memory-only.
+- Copy Only remains the default paste mode.
+- Automatic Paste remains opt-in, requires Accessibility, falls back
+  to copy-only when trust is missing.
+- The global shortcut remains Cmd+Shift+V — no shortcut recorder was
+  added in Phase 8A.
+- No image, PDF, blob, or rich text capture.
+- No iCloud sync, networking, analytics, crash reporting, Sparkle,
+  Metal, or DMG/notarization changes.
+
+### Why the previous code was buggy
+
+The previous `QuickSwitcherView` wrapped each row in
+`.contentShape(Rectangle())` + `.onTapGesture { onSelect(entry) }`,
+and the star `Button` sat inside that row. SwiftUI's `onTapGesture`
+fires for taps anywhere inside the row's hit area, including on top
+of the inner `Button`. The button consumed the tap for its own
+action, but the parent tap gesture ALSO fired on the same event.
+In Automatic Paste mode this meant both `onStarTap` AND `onSelect`
+ran — `onSelect` triggered a direct paste into the previous app.
+
+The fix removes the parent tap gesture entirely and turns the row
+body into its own button. The star is a sibling button with an
+explicit, separate hit area. The two buttons cannot be unified by
+a single click because they are separate controls.
+
+### What Phase 8A proves
+
+- A SwiftUI row can have multiple click targets (primary + auxiliary)
+  with no risk of accidental gesture propagation, as long as there is
+  no parent tap gesture covering both.
+- Save toggles can be wired as first-class independent actions via a
+  small enum, without coupling them to the primary action.
+- The footer hint and primary action label can be made mode + AX
+  aware, and the values can be unit-tested as pure functions of
+  `(pasteMode, axTrusted)`.
+
+### Next recommended phase
+
+Two candidates, in order of impact:
+
+1. **Phase 8B: shortcut customization** — let users rebind the global
+   hotkey, since Cmd+Shift+V may conflict with other apps. Phase 8A
+   deliberately deferred this to keep the row-action fix isolated.
+2. **Phase 8B: additional alpha QA fixes** — if running the Phase 8A
+   manual QA template surfaces more issues, those take priority over
+   new features.
+
+The app is ready for Phase 8B. The row-action architecture supports
+adding a configurable shortcut without touching the row layout — the
+shortcut is wired entirely in `ShortcutManager` and `AppCoordinator`.
+
+---
+
+*End of ARCHITECTURE.md — Phase 8A*

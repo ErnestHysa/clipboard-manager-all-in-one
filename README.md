@@ -35,7 +35,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 7.5)
+## Current Scope (Phase 8A)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -77,6 +77,31 @@ Storage location:
 ```
 
 Saved history is not encrypted beyond normal macOS account / FileVault protection. Clear Saved History deletes records but does not guarantee secure deletion.
+
+## Quick Switcher
+
+The Quick Switcher (Cmd+Shift+V) is the primary interface. Phase 8A
+makes mouse interaction predictable and safe.
+
+- **Click an item** to perform the primary action:
+  - Copy Only mode → the item is copied to the clipboard; you press Cmd+V to paste
+  - Automatic Paste (with Accessibility) → the item is pasted into the previously active app
+- **Click the star** to save or unsave the item. The star is a separate
+  control from the row body — clicking it never pastes, never copies, and
+  never closes the panel.
+- **Cmd+S** toggles saved state for the currently selected row.
+- **Arrow keys** move selection, **Return** performs the primary action,
+  **Escape** closes the panel.
+- **Right-click a row** for a context menu with Copy/Paste, Save/Remove
+  from Saved, and Delete from Current Session.
+
+A transient "Saved" or "Removed from Saved" message appears in the
+footer after a star click. The panel stays open and the cursor stays
+where it is, so you can keep triaging items.
+
+In Automatic Paste mode, the star behaves identically regardless of
+whether Accessibility is granted: it always toggles saved state and
+never attempts to paste.
 
 ## Clear All Data
 
@@ -222,6 +247,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 6.5: Storage polish, reliability, and manual QA hardening
 - [x] Phase 7: Preferences window and Launch at Login
 - [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
+- [x] Phase 8A: Quick Switcher interaction polish (star-click bug fix, sibling row/star buttons, footer hints, context menu)
 
 ## Architecture
 

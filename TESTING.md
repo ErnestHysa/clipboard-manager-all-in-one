@@ -7,7 +7,7 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (131 tests):
+Current test suites (177 tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
@@ -24,6 +24,7 @@ Current test suites (131 tests):
 - `StorageInspectorTests` — byte formatting (B/KB/MB/GB), missing store reports size 0, directory size, non-existent paths
 - `ClearAllDataTests` — excluded apps cleared, onboarding reset, paste mode reset to copyOnly, saved history cleared, session cleared, persistence across instances
 - `StorageWarningTests` — threshold default (1000), below/at/above threshold behavior, custom threshold, zero fallback, persistence
+- `QuickSwitcherRowActionTests` — action enum feedback messages, footer hint per mode + AX state, primary action label per mode + AX state, session-delete isolation
 
 ### Behaviors requiring manual QA (hard to unit test)
 
@@ -579,9 +580,142 @@ To test signing/notarization with real credentials, follow the flow in
 
 ### Phase 7.5 regression
 
-- [ ] `swift test` passes (163 tests)
+- [ ] `swift test` passes (177 tests)
 - [ ] `./Scripts/build-app.sh` produces a valid .app bundle
 - [ ] `./Scripts/release/build-release.sh` succeeds
 - [ ] `./Scripts/release/verify-release.sh` passes on the unsigned local build
 - [ ] App still launches and captures clipboard after rebuild
 - [ ] No new dependencies added
+
+---
+
+## Phase 8A Manual QA
+
+Phase 8A fixes a Quick Switcher interaction bug: in Automatic Paste mode,
+clicking the star/save control used to also trigger the row's primary
+paste action, pasting the item into the previously active app.
+
+The fix: the row body and the star are now sibling controls with
+independent hit targets. The star never calls PasteboardWriter,
+PasteController, or FloatingPanelController.hide().
+
+> **Regression: star click must not trigger paste.**
+
+### Row click target separation (Copy Only mode)
+
+- [ ] Set Paste Mode to Copy Only
+- [ ] Open Quick Switcher with Cmd+Shift+V
+- [ ] Move cursor over a row body, click the text/preview area
+- [ ] Confirm the item is copied to the clipboard
+- [ ] Confirm the panel shows a brief "Copied" confirmation and then closes
+- [ ] Open the Quick Switcher again
+- [ ] Click the star icon on a row (not the row body)
+- [ ] Confirm "Saved" feedback appears in the footer
+- [ ] Confirm the panel stays open
+- [ ] Confirm no copy or paste is triggered (clipboard is unchanged)
+- [ ] Click the same star again
+- [ ] Confirm "Removed from Saved" feedback appears
+- [ ] Confirm the panel stays open
+- [ ] Confirm no copy or paste is triggered
+
+### Row click target separation (Automatic Paste + Accessibility)
+
+- [ ] Set Paste Mode to Automatic Paste
+- [ ] Grant Accessibility permission
+- [ ] Open a text app (TextEdit) with the cursor in a text field
+- [ ] Open Quick Switcher with Cmd+Shift+V
+- [ ] Click a row body
+- [ ] Confirm direct paste into the text field
+- [ ] Confirm the panel hides immediately (no 0.9s confirmation)
+- [ ] Open the Quick Switcher again
+- [ ] Click the star icon on a row
+- [ ] Confirm the saved state toggles (star fills or empties)
+- [ ] Confirm "Saved" or "Removed from Saved" feedback appears
+- [ ] Confirm nothing is pasted into the text field
+- [ ] Confirm the panel stays open
+- [ ] Repeat: click the same star again
+- [ ] Confirm toggles back, no paste, panel still open
+
+### Row click target separation (Automatic Paste without Accessibility)
+
+- [ ] Set Paste Mode to Automatic Paste
+- [ ] Revoke Accessibility (or test on a system without it)
+- [ ] Open Quick Switcher
+- [ ] Footer hint should mention "Accessibility needed for automatic paste"
+- [ ] Click a row body
+- [ ] Confirm the item is copied, no paste occurs
+- [ ] Click a star
+- [ ] Confirm toggle works, no copy or paste
+
+### Keyboard behavior (regression)
+
+- [ ] Open Quick Switcher
+- [ ] Press Down/Up — selection moves
+- [ ] Press Cmd+S — saved state toggles, no paste
+- [ ] Press Return — primary action runs (copy or paste depending on mode)
+- [ ] Press Escape — panel closes
+
+### Visual affordances
+
+- [ ] Filled star (yellow) clearly distinct from empty star (gray)
+- [ ] Star icon has a clear hit target of at least 28x28 (visually inspectable)
+- [ ] Hovering the star shows a native cursor / highlight
+- [ ] Selected row highlight does not make the star hard to see
+- [ ] Star is visible at all times (not hidden aggressively) so discoverability is preserved
+- [ ] In Saved History window and Quick Switcher, the star color stays consistent
+
+### Footer hints
+
+- [ ] Copy Only mode: footer reads
+      "Click item to copy \u{2022} Click star to save \u{2022} \u{2318}S saves selected"
+- [ ] Automatic Paste + Accessibility: footer reads
+      "Click item to paste \u{2022} Click star to save \u{2022} \u{2318}S saves selected"
+- [ ] Automatic Paste without Accessibility: footer reads
+      "Click item to copy \u{2014} Accessibility needed for automatic paste \u{2022} Click star to save"
+- [ ] Hints do not overlap or get cut off at 420px panel width
+- [ ] When a save action occurs, the footer briefly shows "Saved" or "Removed from Saved"
+      in the left slot (item count is hidden during feedback)
+- [ ] Feedback clears after ~1.5 seconds
+- [ ] Panel does NOT close when feedback appears
+
+### Context menu
+
+- [ ] Right-click a row body
+- [ ] Confirm a context menu appears with: "Copy" (or "Paste"), "Save to Saved History" / "Remove from Saved History" (divider), "Delete from Current Session"
+- [ ] Click "Copy"/"Paste" in the context menu — confirm primary action runs
+- [ ] Click "Save to Saved History" — confirm saved state toggles, no paste, panel stays open
+- [ ] Click "Remove from Saved History" — confirm saved state toggles, no paste, panel stays open
+- [ ] Click "Delete from Current Session" — confirm the row disappears from the list
+- [ ] Verify that "Delete from Current Session" only removes the session row,
+      not the saved record (Saved History window still shows the item if it was saved)
+- [ ] Right-click the star icon
+- [ ] Confirm a smaller context menu appears with "Save to Saved History" /
+      "Remove from Saved History" only
+- [ ] Confirm it does NOT include the primary action or delete
+
+### Accessibility (VoiceOver)
+
+- [ ] Enable VoiceOver (Cmd+F5)
+- [ ] Open Quick Switcher
+- [ ] Move focus to a row body — hear "Copy clipboard item" (Copy Only) or
+      "Paste clipboard item" (Automatic Paste) as the label
+- [ ] Hear the hint "Copies this item to the clipboard" or
+      "Pastes this item into the previously active app if possible"
+- [ ] Move focus to the star — hear "Save item" or "Remove from Saved History"
+- [ ] Hear the hint "Saves this clipboard item to Saved History without pasting it"
+      (or the removal hint)
+- [ ] Activate the row body — confirm primary action runs
+- [ ] Activate the star — confirm save toggle runs, no paste
+
+### Regression (Phase 8A)
+
+- [ ] Copy Only still writes to the clipboard on selection
+- [ ] Automatic Paste still triggers direct paste on selection
+- [ ] Automatic Paste falls back to copy-only when AX missing
+- [ ] Quick Switcher opens with Cmd+Shift+V
+- [ ] Saved count in menu bar still updates when items are saved/unsaved
+- [ ] Saved History window still shows saved items after a save from the Quick Switcher
+- [ ] No new dependencies
+- [ ] No new entitlements
+- [ ] `swift test` passes (177 tests)
+- [ ] `./Scripts/release/verify-release.sh` still passes

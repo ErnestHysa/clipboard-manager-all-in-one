@@ -85,25 +85,38 @@ final class FloatingPanelController {
 
     private func resetView() {
         guard let sessionStore = coordinator?.sessionStore else { return }
+        guard let coordinator = coordinator else { return }
 
-        let savedAvailable = coordinator?.savedStore?.isAvailable ?? false
+        let savedAvailable = coordinator.savedStore.isAvailable
+        let mode = SettingsManager.shared.pasteMode
+        let axTrusted = AccessibilityPermissionController.isTrusted()
+
+        let primaryLabel = Self.primaryActionLabel(mode: mode, axTrusted: axTrusted)
+        let hint = Self.footerHint(mode: mode, axTrusted: axTrusted)
 
         let view = QuickSwitcherView(
             sessionStore: sessionStore,
-            footerHint: Self.footerHintForCurrentMode(),
-            onSelect: { [weak self] entry in
+            footerHint: hint,
+            modeLabel: primaryLabel,
+            isSavedHistoryAvailable: savedAvailable,
+            onPrimaryAction: { [weak self] entry in
                 self?.handleSelect(entry)
             },
             onDismiss: { [weak self] in
                 self?.hidePanel()
             },
-            onToggleSave: { [weak self] entry in
-                self?.coordinator?.toggleSave(entry) ?? ""
+            onToggleSave: { [weak coordinator] entry in
+                coordinator?.toggleSave(entry) ?? ""
+            },
+            onRemoveSaved: { [weak coordinator] entry in
+                coordinator?.removeSaved(entry) ?? ""
+            },
+            onDeleteFromSession: { [weak coordinator] entry in
+                coordinator?.deleteEntryFromSession(entry)
             },
             onSearchSaved: { [weak self] query in
                 self?.coordinator?.showSavedHistory(query: query)
-            },
-            savedAvailable: savedAvailable
+            }
         )
 
         let hosting = NSHostingController(rootView: view)
@@ -111,17 +124,29 @@ final class FloatingPanelController {
         self.hostingController = hosting
     }
 
-    /// Compute the footer hint based on the current paste mode and AX status.
-    private static func footerHintForCurrentMode() -> String {
-        let mode = SettingsManager.shared.pasteMode
+    /// Verb used in the primary action affordance, e.g. "Copy" or "Paste".
+    /// In Automatic Paste mode without Accessibility, falls back to "Copy"
+    /// because direct paste cannot succeed.
+    static func primaryActionLabel(mode: PasteMode, axTrusted: Bool) -> String {
         switch mode {
         case .copyOnly:
-            return "Click or Return to copy, \u{2318}S to save"
+            return "Copy"
         case .pasteDirectly:
-            if AccessibilityPermissionController.isTrusted() {
-                return "Click or Return to paste, \u{2318}S to save"
+            return axTrusted ? "Paste" : "Copy"
+        }
+    }
+
+    /// Footer hint shown on the right side of the Quick Switcher footer.
+    /// Phase 8A: explicit about star click, ⌘S, and Accessibility fallback.
+    static func footerHint(mode: PasteMode, axTrusted: Bool) -> String {
+        switch mode {
+        case .copyOnly:
+            return "Click item to copy \u{2022} Click star to save \u{2022} \u{2318}S saves selected"
+        case .pasteDirectly:
+            if axTrusted {
+                return "Click item to paste \u{2022} Click star to save \u{2022} \u{2318}S saves selected"
             } else {
-                return "Click or Return to copy, \u{2318}S to save"
+                return "Click item to copy \u{2014} Accessibility needed for automatic paste \u{2022} Click star to save"
             }
         }
     }
