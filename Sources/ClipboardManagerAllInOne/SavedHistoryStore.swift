@@ -2,10 +2,13 @@ import Foundation
 import SwiftData
 import Combine
 
-/// Owns the SwiftData-backed store for explicitly saved clipboard text.
+/// Owns the SwiftData-backed store for explicitly saved clipboard items.
 ///
 /// Persistence is opt-in only. No clipboard capture writes here automatically.
 /// A record is created only when the user explicitly saves an item.
+///
+/// Phase 9: supports plain text, URL, and file-reference entries with
+/// kind-aware metadata.
 ///
 /// If SwiftData initialization fails at launch, the store enters an
 /// `unavailable` state: all mutating operations throw, `isSaved` returns
@@ -103,6 +106,28 @@ final class SavedHistoryStore: ObservableObject {
             return existing
         }
 
+        let primaryItem = entry.items.first
+        let kind = primaryItem?.preferredKind ?? .plainText
+
+        // Extract URL string for url entries
+        let urlStr: String? = {
+            guard kind == .url else { return nil }
+            for rep in primaryItem?.representations ?? [] {
+                if case .urlString(let url) = rep.storage { return url }
+            }
+            return entry.searchText
+        }()
+
+        // Extract file URL strings for file-reference entries
+        let fileURLs: String? = {
+            guard kind == .fileReference else { return nil }
+            let refs: [String] = primaryItem?.representations.compactMap { rep in
+                if case .fileURLString(let urlStr) = rep.storage { return urlStr }
+                return nil
+            } ?? []
+            return refs.isEmpty ? nil : refs.joined(separator: "\n")
+        }()
+
         let saved = SavedHistoryEntry(
             id: UUID(),
             capturedAt: entry.capturedAt,
@@ -111,7 +136,10 @@ final class SavedHistoryStore: ObservableObject {
             previewText: entry.preview.title,
             sourceDisplayName: entry.source.displayName,
             sourceBundleIdentifier: entry.source.bundleIdentifier,
-            contentHash: entry.contentHash
+            contentHash: entry.contentHash,
+            kindRaw: kind.rawValue,
+            urlString: urlStr,
+            fileURLString: fileURLs
         )
         context.insert(saved)
         try context.save()
@@ -162,7 +190,8 @@ final class SavedHistoryStore: ObservableObject {
         return try context.fetch(descriptor)
     }
 
-    /// Case-insensitive search over plainText, previewText, and source app name.
+    /// Case-insensitive search over plainText, previewText, source app name,
+    /// URL string, file URL string, and kind-specific fields.
     /// Empty or whitespace-only query returns all saved entries (newest saved first).
     func search(_ query: String) throws -> [SavedHistoryEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,6 +202,8 @@ final class SavedHistoryStore: ObservableObject {
             entry.plainText.lowercased().contains(lower)
                 || entry.previewText.lowercased().contains(lower)
                 || (entry.sourceDisplayName?.lowercased().contains(lower) ?? false)
+                || (entry.urlString?.lowercased().contains(lower) ?? false)
+                || (entry.fileURLString?.lowercased().contains(lower) ?? false)
         }
     }
 

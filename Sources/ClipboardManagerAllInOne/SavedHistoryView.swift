@@ -177,6 +177,12 @@ private struct SavedEntryRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // Kind-aware icon
+            Image(systemName: entry.iconName)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.previewText)
                     .font(.body)

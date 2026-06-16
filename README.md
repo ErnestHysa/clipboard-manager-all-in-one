@@ -35,12 +35,16 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 8A)
+## Current Scope (Phase 9)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
-- Text-only clipboard capture via `NSPasteboard.general.changeCount` polling
+- Plain text, URL, and file-reference clipboard capture via `NSPasteboard.general.changeCount` polling
 - In-memory session history (max 100 items, oldest evicted on overflow)
 - Quick Switcher panel (420x480, near cursor, keyboard-first)
+- Kind-aware row display (link icon for URLs, doc/folder icon for file references, text icon for plain text)
+- URL detection from both pasteboard URL types and plain text (http/https only, no network requests)
+- File reference capture from Finder/file URL pasteboard types (paths only, no file-content reads)
+- Explicit saved history backed by SwiftData (opt-in, kind-aware, text/URL/file-reference metadata)
 - Explicit saved history backed by SwiftData (opt-in, text-only)
 - Copy Only default paste mode (no permission needed)
 - Optional Automatic Paste (requires Accessibility, opt-in)
@@ -122,12 +126,29 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 ## Not Implemented Yet (Deferred)
 
 - Image / PDF / blob capture
-- Rich text / HTML / URL capture
-- [x] Shortcut recorder (shortcut is hardcoded to Cmd+Shift+V)
+- Rich text / HTML capture
+- File contents reading
+- Webpage title fetching
+- Collections, tags, favorites, iCloud sync
+- Networking, analytics, crash reporting, Sparkle, Metal
+- [x] Shortcut recorder (implemented in Phase 8C)
+- [x] URL capture (implemented in Phase 9)
+- [x] File-reference capture (implemented in Phase 9)
 - Notifications
-- Metal rendering
 - Mac App Store build
 - Auto-update / Sparkle
+
+## Supported Capture Types
+
+Phase 9 supports three capture types:
+
+| Kind | Icon | Capture Source | Storage |
+|---|---|---|---|
+| **Plain text** | `text.alignleft` | `public.utf8-plain-text`, `.string` | Full text in memory + saved history |
+| **URL** | `link` | `.URL` pasteboard type, or text detected as http/https URL | URL string + string fallback in memory + saved history |
+| **File reference** | `doc` / `folder` | `.fileURL` pasteboard type (Finder copy) | File URL paths only — no file contents read or stored |
+
+**Not supported:** images, PDFs, blobs, rich text, HTML, colors, raw UTIs, webpage titles, or file contents. No network requests are made to fetch URL metadata or page titles.
 
 ## Privacy
 
@@ -143,6 +164,9 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 - Excluded apps are skipped before clipboard contents are read.
 - Automatic Paste requires Accessibility but is optional. Declining Accessibility does not break capture or copy-only behavior.
 - No networking code exists in the codebase.
+- URLs are not fetched — no page titles, no web requests, no internet access.
+- File references store paths/URLs only — no file contents are read or stored.
+- Saved history supports text, URL, and file-reference metadata (kind-aware persistence).
 
 ## Preferences
 
@@ -298,7 +322,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 7.5: Release signing, notarization prep, DMG packaging, manual QA template
 - [x] Phase 8A: Quick Switcher interaction polish (star-click bug fix, sibling row/star buttons, footer hints, context menu)
 - [x] Phase 8B: Accessibility permission stability — live diagnostic snapshot, `tccutil reset` troubleshooting button, local QA install script, accessibility reset script, no cached trust state, stable dev-signing flow
-- [x] Phase 8C: Shortcut customization — shortcut recorder in Preferences, dynamic Carbon hotkey re-registration, validation, reset to default, dynamic menu bar label update
+- [x] Phase 9: URL and file-reference capture
 
 ## Shortcut Customization
 

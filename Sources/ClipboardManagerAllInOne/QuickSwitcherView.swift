@@ -322,25 +322,43 @@ private struct QuickSwitcherRow: View {
     }
 
     private var rowContent: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(entry.preview.title)
-                .font(.body)
-                .lineLimit(2)
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: entry.preview.iconName)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
+                .padding(.top, 2)
 
-            HStack(spacing: 6) {
-                if let appName = entry.source.displayName {
-                    Text(appName)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.preview.title)
+                    .font(.body)
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 6) {
+                    if let subtitle = entry.preview.subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if entry.preview.subtitle != nil && entry.source.displayName != nil {
+                        Text("\u{00B7}")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    if let appName = entry.source.displayName, appName != entry.preview.subtitle {
+                        Text(appName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\u{00B7}")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text(entry.capturedAt, style: .relative)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("\u{00B7}")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
                 }
-                Text(entry.capturedAt, style: .relative)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

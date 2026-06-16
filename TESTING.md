@@ -183,7 +183,7 @@ open .build/ClipboardManagerAllInOne.app
 - **Some apps may refuse synthetic paste.** Certain sandboxed apps, password fields, or security-focused input fields may ignore synthetic Cmd+V events. In those cases, the item is still on the clipboard — press Cmd+V manually.
 - **Menu-opened switcher cannot direct-paste.** When the Quick Switcher is opened from the menu bar (not the global hotkey), there is no reliable previous app to reactivate, so paste-back always falls back to copy-only.
 - **Activation timing is best-effort.** The app polls for up to 300ms waiting for the previous app to become frontmost. If activation is slow (rare), the item remains on the clipboard.
-- **Only plain text is supported.** Images, PDFs, files, rich text, and URLs are not captured.
+- **Only plain text, URLs, and file references are supported.** Images, PDFs, rich text, file contents, and webpage metadata are not captured. File references store paths/URLs only — no file contents are read.
 - **Outside-click dismissal is limited.** The panel does not dismiss when clicking outside it (no global mouse monitor). Use Escape or select an item to close.
 - **macOS pasteboard permission behavior** on macOS 15.4+ still needs explicit testing. The system may show a pasteboard access banner when the app reads clipboard contents.
 
@@ -721,6 +721,66 @@ PasteController, or FloatingPanelController.hide().
 - [ ] No new entitlements
 - [ ] `swift test` passes
 - [ ] `./Scripts/release/verify-release.sh` still passes
+
+---
+
+## Phase 9 Manual QA — URL and File Reference Capture
+
+> **New:** URL detection from pasteboard URL types and plain text, file-reference
+> capture from Finder file URL copies. Kind-aware row display (link, doc, folder
+> icons). Saved history persists URL/file-reference metadata.
+
+### URL Capture
+
+- [ ] Copy a URL from Safari's address bar (select the URL, press Cmd+C)
+- [ ] Open Quick Switcher (Cmd+Shift+V)
+- [ ] Confirm a link-style row appears (link icon + URL text)
+- [ ] Select it in Copy Only mode
+- [ ] Paste manually into TextEdit — confirm the URL pastes correctly
+- [ ] Copy a plain text sentence (e.g. "hello world")
+- [ ] Confirm it remains plain text (text icon), not detected as a URL
+
+### URL Save / Persistence
+
+- [ ] Save a captured URL (star icon or Cmd+S)
+- [ ] Quit and relaunch the app
+- [ ] Open Saved History
+- [ ] Confirm the saved URL remains
+- [ ] Search by hostname (e.g. "example") — confirm it matches
+- [ ] Search by path segment — confirm it matches
+
+### File Reference Capture
+
+- [ ] In Finder, select a file and press Cmd+C
+- [ ] Open Quick Switcher
+- [ ] Confirm a file-reference row appears (doc icon + filename)
+- [ ] Select it in Copy Only mode
+- [ ] Paste manually into TextEdit — path or file reference text appears
+- [ ] Copy a folder in Finder
+- [ ] Confirm Quick Switcher shows a folder-like row
+
+### File Reference Save / Persistence
+
+- [ ] Save a file-reference entry (star icon or Cmd+S)
+- [ ] Quit and relaunch
+- [ ] Open Saved History — confirm the file reference remains
+- [ ] Search by filename — confirm it matches
+
+### Privacy
+
+- [ ] Confirm copying a file does NOT read or store file contents
+- [ ] Confirm no blobs are created (check Application Support directory)
+- [ ] Confirm current session clears on quit
+
+### Regression
+
+- [ ] Shortcut customization still persists in Preferences
+- [ ] Quick Switcher star click still does not paste
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] App exclusions still skip before content read
+- [ ] Clear All Data still resets everything
+- [ ] Existing plain-text saved entries still display correctly
 
 ---
 

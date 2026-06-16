@@ -125,14 +125,57 @@ final class SavedHistoryWindowController {
     private func copyEntry(_ entry: SavedHistoryEntry) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(entry.plainText, forType: .string)
+
+        switch entry.kind {
+        case .url:
+            // Write URL type + string fallback
+            if let urlStr = entry.urlString {
+                pasteboard.setString(urlStr, forType: .URL)
+            }
+            pasteboard.setString(entry.plainText, forType: .string)
+        case .fileReference:
+            // Write file URL type + string fallback
+            if let fileURLs = entry.fileURLString {
+                let urls: [URL] = fileURLs
+                    .components(separatedBy: "\n")
+                    .compactMap { URL(string: $0) }
+                if !urls.isEmpty {
+                    pasteboard.writeObjects(urls as [NSURL])
+                }
+            }
+            pasteboard.setString(entry.plainText, forType: .string)
+        case .plainText:
+            fallthrough
+        default:
+            pasteboard.setString(entry.plainText, forType: .string)
+        }
+
         showStatus("Copied \u{2014} press \u{2318}V to paste")
     }
 
     private func pasteEntry(_ entry: SavedHistoryEntry) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(entry.plainText, forType: .string)
+
+        switch entry.kind {
+        case .url:
+            if let urlStr = entry.urlString {
+                pasteboard.setString(urlStr, forType: .URL)
+            }
+            pasteboard.setString(entry.plainText, forType: .string)
+        case .fileReference:
+            if let fileURLs = entry.fileURLString {
+                let urls: [URL] = fileURLs
+                    .components(separatedBy: "\n")
+                    .compactMap { URL(string: $0) }
+                if !urls.isEmpty {
+                    pasteboard.writeObjects(urls as [NSURL])
+                }
+            }
+            pasteboard.setString(entry.plainText, forType: .string)
+        default:
+            pasteboard.setString(entry.plainText, forType: .string)
+        }
 
         guard AccessibilityPermissionController.isTrusted(),
               let app = previousApp, !app.isTerminated else {

@@ -52,8 +52,8 @@ final class PasteController {
         // Always: write to pasteboard and arm suppression.
         monitor.armSelfWriteSuppression()
 
-        guard let changeCount = writer.writeText(from: entry) else {
-            panelController?.showConfirmation(message: "Could not copy — this item has no text.")
+        guard let changeCount = writer.write(from: entry) else {
+            panelController?.showConfirmation(message: "Could not copy — this item has no content.")
             return
         }
 

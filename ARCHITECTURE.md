@@ -2,7 +2,7 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 8C (Shortcut customization)  
+**Revision reason:** Updated after Phase 9 (URL and file-reference capture)  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 8C
+## 0. Implemented through Phase 9
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -80,10 +80,11 @@ contradicts this checklist, this section is authoritative.
 - [x] Phase 8B: Release verification and clear-all-data flows verified to leave no stale trust state — Accessibility is OS-owned and not stored in `UserDefaults` or cleared by `Clear All Data`
 - [x] Phase 8B: Diagnostic snapshot reads signing identity via `SecCodeCopySelf` + `SecCodeCopyStaticCode` + `SecCodeCopySigningInformation` — no shell-out from app code; detailed authority printed by shell scripts via `codesign -dv`
 - [x] Phase 8C: Shortcut customization — `ShortcutDefinition` model (Codable, Equatable, Sendable), `ShortcutDisplayFormatter` (macOS-conventional ⌘⇧⌥⌃ modifier ordering), `ShortcutValidator` (structured valid/warning/invalid results, blocks Shift+V, Cmd+V, Cmd+Q, Cmd+W, Cmd+Tab, Cmd+Space, warns on Cmd+Shift+V), `ShortcutRecorderView` (AppKit NSViewRepresentable, local key-down capture — no Input Monitoring, no global event tap), dynamic Carbon hotkey re-registration in `ShortcutManager`, `SettingsManager.globalShortcut` JSON persistence, Clear All Data reset, dynamic menu bar shortcut label update via `MenuBarController.updateShortcut(_:)` / `updateShortcutStatus(available:)`
+- [x] Phase 9: URL and file-reference capture — `PasteboardReader` reads `.URL`, `.fileURL`, and detects URLs in plain text (http/https only, no network requests); `ClipboardNormalizer` builds `.url` and `.fileReference` entries with kind-aware hashing; `ClipboardMonitor` prioritizes URL > file URL > plain text with URL detection; `PasteboardWriter` writes URL/file URL types alongside string fallback; `SavedHistoryEntry` stores `kindRaw`, `urlString`, `fileURLString` for kind-aware persistence; `SavedHistoryStore.search(_:)` searches URL host, path, and filename fields; Quick Switcher and Saved History rows show kind-aware SF Symbol icons (link, doc, folder, text); Saved History window copy/paste writes URL/file URL types correctly; no file-content reads, no network fetches, no blobs/images/PDFs/rich text`
 
 **Not implemented yet (deferred):**
 - [ ] Image / PDF / blob capture
-- [ ] Rich text / HTML / URL capture
+- [ ] Rich text / HTML capture
 - [ ] Multi-paste mode
 - [x] Shortcut recorder (implemented in Phase 8C — local key capture in Preferences only, no Input Monitoring)
 - [ ] Notifications (in-app/menu feedback only, no `NSUserNotification`)
@@ -149,12 +150,12 @@ contradicts this checklist, this section is authoritative.
   Preferences.** The AX prompt fires only when the user explicitly switches to
   Automatic Paste or clicks "Enable Automatic Paste…".
 
-**Next recommended phase:** Phase 8D or Phase 9. Phase 8C is complete —
-shortcut customization is implemented (recorder UI in Preferences,
-Carbon hotkey re-registration, validation, reset to default, dynamic
-menu label). If manual QA for Phase 8C surfaces issues, Phase 8D
-(alpha QA fixes) takes priority. Otherwise Phase 9 (URL/file/rich text
-capture planning) can begin, only after QA is clean.
+**Next recommended phase:** Phase 9A (QA fixes for URL/file capture) or
+Phase 10 (rich text/HTML capture planning). Phase 9 is complete — URL
+and file-reference capture with kind-aware display and persistence.
+If manual QA for Phase 9 surfaces issues, Phase 9A takes priority.
+Otherwise Phase 10 can begin with rich text/HTML capture planning
+(no blobs, no images).
 
 ---
 

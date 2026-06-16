@@ -3,8 +3,8 @@ import Foundation
 
 /// Reads supported content from NSPasteboard on the main actor.
 ///
-/// MVP: reads plain text only (NSPasteboard.PasteboardType.string).
-/// Does not read images, PDFs, files, colors, or unknown UTIs.
+/// Phase 9: reads plain text, URLs, and file references. Does not read
+/// images, PDFs, rich text, HTML, colors, or unknown UTIs.
 ///
 /// Privacy note: macOS 15.4+ may gate pasteboard content access.
 /// All reads handle nil gracefully and never crash.
@@ -29,6 +29,23 @@ final class PasteboardReader {
         return types.contains(where: { type in
             type == .string || type == NSPasteboard.PasteboardType(rawValue: "public.utf8-plain-text")
         })
+    }
+
+    /// Check whether the pasteboard currently has a URL type.
+    func hasURLType() -> Bool {
+        let types = pasteboard.types ?? []
+        return types.contains(.URL)
+    }
+
+    /// Check whether the pasteboard currently has a file URL type.
+    func hasFileURLType() -> Bool {
+        let types = pasteboard.types ?? []
+        return types.contains(.fileURL)
+    }
+
+    /// Check whether any readable content is available (text, URL, or file URL).
+    func hasReadableContent() -> Bool {
+        hasReadableText() || hasURLType() || hasFileURLType()
     }
 
     /// Inspect marker types before content reads.
@@ -58,6 +75,50 @@ final class PasteboardReader {
             return str
         }
         return nil
+    }
+
+    /// Read a URL from the pasteboard (.URL type).
+    /// Returns nil if no URL is available.
+    func readURL() -> String? {
+        guard let url = pasteboard.string(forType: .URL), !url.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
+    /// Read file URLs from the pasteboard (.fileURL type).
+    /// Returns an array of file URL strings, or nil if none available.
+    func readFileURLs() -> [String]? {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [:]) as? [URL],
+              !urls.isEmpty else {
+            return nil
+        }
+        return urls.map { $0.absoluteString }
+    }
+
+    /// Parse a valid http/https URL from a plain text string.
+    /// Does not make network requests. Only validates the prefix.
+    static func detectURL(in text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Must be a single-line URL (no embedded whitespace/newlines)
+        guard !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }) else {
+            return nil
+        }
+        // Must start with http:// or https://
+        guard trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") else {
+            return nil
+        }
+        // Basic sanity: must have something after the scheme
+        let afterScheme: String
+        if trimmed.hasPrefix("https://") {
+            afterScheme = String(trimmed.dropFirst(8))
+        } else {
+            afterScheme = String(trimmed.dropFirst(7))
+        }
+        guard !afterScheme.isEmpty, afterScheme.contains(".") || afterScheme.contains("localhost") else {
+            return nil
+        }
+        return trimmed
     }
 }
 

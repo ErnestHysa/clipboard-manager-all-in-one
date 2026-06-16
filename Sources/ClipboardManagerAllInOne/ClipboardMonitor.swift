@@ -7,7 +7,7 @@ import Foundation
 /// 1. Snapshots frontmost app immediately
 /// 2. Checks self-write suppression and paused state
 /// 3. Debounces content reads by 120ms
-/// 4. Reads text only (MVP)
+/// 4. Reads text, URLs, and file references (Phase 9)
 /// 5. Normalizes and deduplicates
 /// 6. Calls onCapture callback
 ///
@@ -144,27 +144,70 @@ final class ClipboardMonitor {
             return
         }
 
-        // Read text only for MVP (privacy-aware: logs non-fatal on nil)
-        guard accessController.hasReadableText(),
-              let text = accessController.safeReadPlainText() else {
-            return
-        }
+        // Phase 9: capture priority is URL > file URL > plain text with URL detection
+        let entry = readEntry(source: source, markers: markers)
+        guard let entry else { return }
 
         // Deduplicate against most recent entry
-        if deduplicationEngine.isDuplicate(text: text, recentEntry: mostRecentEntry) {
+        if deduplicationEngine.isDuplicate(hash: entry.contentHash, recentEntry: mostRecentEntry) {
             return
         }
 
-        // Build entry
-        let entry = normalizer.makeTextEntry(
+        mostRecentEntry = entry
+        onCapture?(entry)
+    }
+
+    /// Read a ClipboardEntry from the pasteboard, trying URL first, then
+    /// file URL, then plain text with URL detection.
+    private func readEntry(source: ClipboardSource, markers: PasteboardMarkers) -> ClipboardEntry? {
+        // Priority 1: pasteboard contains URL type
+        if accessController.hasURLType(),
+           let urlString = accessController.safeReadURL() {
+            let plainText = accessController.safeReadPlainText()
+            return normalizer.makeURLEntry(
+                urlString: urlString,
+                plainText: plainText,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+        }
+
+        // Priority 2: pasteboard contains file URL type
+        if accessController.hasFileURLType(),
+           let fileURLs = accessController.safeReadFileURLs(), !fileURLs.isEmpty {
+            return normalizer.makeFileReferenceEntry(
+                fileURLStrings: fileURLs,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+        }
+
+        // Priority 3: plain text — detect if it's a URL
+        guard accessController.hasReadableText(),
+              let text = accessController.safeReadPlainText() else {
+            return nil
+        }
+
+        // Check if the text is a valid URL
+        if let detectedURL = PasteboardReader.detectURL(in: text) {
+            return normalizer.makeURLEntry(
+                urlString: detectedURL,
+                plainText: text,
+                source: source,
+                markers: markers,
+                changeCount: lastChangeCount
+            )
+        }
+
+        // Plain text
+        return normalizer.makeTextEntry(
             text: text,
             source: source,
             markers: markers,
             changeCount: lastChangeCount
         )
-
-        mostRecentEntry = entry
-        onCapture?(entry)
     }
 
     // MARK: - Self-Write Suppression

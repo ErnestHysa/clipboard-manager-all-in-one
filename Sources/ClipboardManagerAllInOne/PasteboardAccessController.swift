@@ -62,6 +62,39 @@ final class PasteboardAccessController {
         reader.hasReadableText()
     }
 
+    /// Check whether the pasteboard has a URL type.
+    func hasURLType() -> Bool {
+        reader.hasURLType()
+    }
+
+    /// Check whether the pasteboard has a file URL type.
+    func hasFileURLType() -> Bool {
+        reader.hasFileURLType()
+    }
+
+    /// Check whether any readable content is available.
+    func hasReadableContent() -> Bool {
+        reader.hasReadableContent()
+    }
+
+    /// Safely read a URL from the pasteboard.
+    func safeReadURL() -> String? {
+        if let url = reader.readURL() {
+            return url
+        }
+        logNonFatal("No readable URL on pasteboard.")
+        return nil
+    }
+
+    /// Safely read file URLs from the pasteboard.
+    func safeReadFileURLs() -> [String]? {
+        if let urls = reader.readFileURLs(), !urls.isEmpty {
+            return urls
+        }
+        logNonFatal("No readable file URLs on pasteboard.")
+        return nil
+    }
+
     private func logNonFatal(_ message: String) {
         print("[PasteboardAccess] \(message)")
     }
