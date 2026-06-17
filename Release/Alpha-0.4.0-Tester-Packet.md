@@ -93,9 +93,11 @@ If the grant doesn't stick (ad-hoc signed builds may lose it after rebuild):
 - **No cloud sync** — all data is local
 - **No auto-update** — re-download new builds manually
 - **Ad-hoc signing** — Accessibility permission may need re-granting after rebuild
+- **Gatekeeper warning** is expected for ad-hoc builds — right-click > Open or allow in System Settings
 - **Saved history** requires SwiftData (macOS 14+)
 - **Not notarized** by Apple (local development build)
 - **No secure deletion** — deleted files may be recoverable
+- **Launch at Login** may not work reliably with ad-hoc signed builds
 
 ## Uninstall / Reset
 
@@ -103,6 +105,94 @@ If the grant doesn't stick (ad-hoc signed builds may lose it after rebuild):
 2. Delete `~/Applications/ClipboardManagerAllInOne.app`
 3. Delete `~/Library/Application Support/com.local.clipboard-manager-all-in-one/`
 4. (Optional) Reset Accessibility: `tccutil reset Accessibility com.local.clipboard-manager-all-in-one`
+
+## Where to Report Bugs
+
+Please use the bug report template in `QA/External-Alpha-Bug-Report-Template.md` or send feedback directly to the developer.
+
+**Important privacy notice:**
+- **DO NOT include raw clipboard contents** in bug reports — no actual copied text, URLs, passwords, filenames, or private data.
+- **Diagnostic reports are safe to share** — they contain storage counts and metadata but no clipboard contents.
+- **Screenshots are optional** — if you include them, make sure they don't show private clipboard content.
+- **Describe content generically** — e.g. "plain text from TextEdit" instead of the actual text you copied.
+- **This is an alpha build** — expect rough edges. The ad-hoc Gatekeeper warning is normal unless the app is notarized.
+
+## Diagnostic Reports
+
+### How to Copy Storage Diagnostics
+
+1. Open **Preferences** from the menu bar (or press Cmd+,)
+2. Go to the **Storage** section
+3. Click **Copy Diagnostic Report**
+4. Paste into your bug report
+
+The diagnostic report includes:
+- App version and build number
+- Storage paths
+- Item counts by kind (text, images, PDFs)
+- Storage size breakdown
+- Blob integrity summary (missing/orphan blobs)
+- Storage warning level
+- Privacy notes
+
+It does **NOT** include raw clipboard text, image data, or PDF data.
+
+### Pasteboard Diagnostics
+
+For capture-related issues, the developer may ask you to run pasteboard diagnostics. This requires Terminal access and will be explained separately if needed.
+
+## How to Describe Copied Content Without Including Private Content
+
+Instead of:
+> "I copied 'mysecretpassword123' from Notes and..."
+
+Say:
+> "I copied plain text from Notes and..."
+
+Instead of:
+> "I copied https://mybank.com/account/12345 from Safari and..."
+
+Say:
+> "I copied a URL from Safari and..."
+
+Instead of:
+> "I copied a screenshot showing my tax return from Preview and..."
+
+Say:
+> "I copied an image from Preview and..."
+
+## How to Reset App Data
+
+If you want to start fresh:
+
+1. Open **Preferences** from the menu bar
+2. Go to the **Privacy** section
+3. Click **Clear All Data…**
+4. Read the confirmation alert carefully
+5. Click **Clear All Data**
+
+This resets everything: session, saved history, settings, exclusions, onboarding.
+
+Alternatively, from the menu bar:
+- **Clear Current Session…** — clears only the current session (saved items remain)
+- **Clear All Data…** — full nuclear reset
+
+## How to Uninstall
+
+1. Quit Clipboard Manager from the menu bar (or Cmd+Q)
+2. Drag `ClipboardManagerAllInOne.app` from `/Applications` (or `~/Applications`) to Trash
+3. Delete the Application Support directory:
+   ```
+   ~/Library/Application Support/com.local.clipboard-manager-all-in-one/
+   ```
+4. (Optional) Reset Accessibility permission:
+   ```
+   tccutil reset Accessibility com.local.clipboard-manager-all-in-one
+   ```
+5. (Optional) Clear UserDefaults:
+   ```
+   defaults delete com.local.clipboard-manager-all-in-one
+   ```
 
 ## Bug Report Template
 
@@ -113,8 +203,10 @@ Please include the following in any bug report:
 **Mac model:**
 **Apple Silicon / Intel:**
 **App version/build:**
+**Installed path:** (e.g. /Applications/ClipboardManagerAllInOne.app)
 **Signed/Ad-hoc:**
 **Accessibility granted: yes/no**
+**Launch at Login enabled: yes/no**
 
 **Steps to reproduce:**
 1. ...
@@ -129,8 +221,11 @@ Please include the following in any bug report:
 
 **Copied content type:** text / URL / file reference / rich text / HTML / image / PDF
 
-**Screenshot or log (if comfortable):**
+**Does it happen every time?** yes / no / sometimes (describe)
 
-**Storage diagnostic report (if relevant):**
+**Screenshot or screen recording (if comfortable):**
+(Do NOT include screenshots showing private clipboard content.)
+
+**Storage diagnostic report (if storage-related):**
 In Preferences → Storage → Copy Diagnostic Report, then paste here.
 ```

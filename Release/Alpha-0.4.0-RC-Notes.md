@@ -83,4 +83,31 @@ This is the **external alpha release candidate**. Phase 16 focused on polish, co
 - Reporting bugs with the provided template
 - Understanding that this is alpha software with known limitations
 
-Recommended next phase: **Phase 17 — External Alpha Feedback & Bug Fixes**
+Recommended next phase: **Phase 18 — Next iteration based on alpha feedback**
+
+---
+
+## Phase 17 — External Alpha Feedback Workflow (In Progress)
+
+### Release Artifacts (Current)
+
+- **DMG:** `Release/ClipboardManagerAllInOne-0.1.0-27.dmg`
+- **SHA-256:** `791e6255cfd1e3f47cc6ce5efdeffe2be363c3ea7475964d14e0568ba38febfb`
+- **Build:** 27
+- **Git commit:** Phase 17 commit
+- **Signed/Notarized:** Ad-hoc only (not notarized)
+
+### Feedback Intake Documents
+
+- `QA/External-Alpha-Feedback-Log.md` — central feedback tracking log
+- `QA/External-Alpha-Bug-Report-Template.md` — template for testers
+- `QA/External-Alpha-Triage-Rules.md` — severity classification (P0/P1/P2/P3)
+- `QA/External-Alpha-Test-Plan.md` — 30-60 minute tester workflow
+- `QA/External-Alpha-Summary.md` — status, decision criteria, next steps
+
+### Triage Status
+
+- **No external feedback received yet.** Feedback intake system is prepared.
+- **P0:** 0 | **P1:** 0 | **P2:** 0 | **P3:** 0
+- Local QA through Phase 16 passed (802 tests, 0 failures).
+- All release scripts pass (build, DMG, verify, local QA install).

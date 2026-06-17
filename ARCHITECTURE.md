@@ -2,14 +2,131 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 16 (alpha polish and release candidate)  
-**Last updated:** 2026-06-17  
-**Minimum target:** macOS 15 Sequoia  
-**Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
-**Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
-**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; Phase 11A executed local QA and prepared alpha release; actual notarization requires Apple Developer credentials — BLOCKED)  
-**Author context:** Solo developer  
+**Revision reason:** Updated after Phase 16 (alpha polish and release candidate)**Last updated:** 2026-06-17
+**Minimum target:** macOS 15 Sequoia
+**Primary implementation target:** macOS 15.4+ behavior must be handled explicitly
+**Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events
+**Distribution:** Developer ID / DMG, outside Mac App Store for v1 (Phase 11 hardened signing, notarization, stapling, and verification; Phase 11A executed local QA and prepared alpha release; actual notarization requires Apple Developer credentials — BLOCKED)
+**Author context:** Solo developer
 **Last updated:** 2026-06-17
+
+---
+
+## 0. Implemented through Phase 17
+
+The sections below describe the full V1 vision. This section records what is
+**actually built and tested right now**. Where aspirational V1 content below
+contradicts this checklist, this section is authoritative.
+
+**Phase 17 completed — External Alpha Feedback Workflow:**
+- [x] Feedback intake documents created: `QA/External-Alpha-Feedback-Log.md`,
+  `QA/External-Alpha-Bug-Report-Template.md`, `QA/External-Alpha-Triage-Rules.md`,
+  `QA/External-Alpha-Test-Plan.md`, `QA/External-Alpha-Summary.md`
+- [x] Tester packet updated with bug reporting guidelines, diagnostic report
+  instructions, privacy-sensitive content warnings, reset/uninstall instructions
+- [x] Release candidate notes updated with Phase 17 status and current DMG checksum
+- [x] README updated with external alpha status, feedback intake doc links,
+  privacy guidelines for bug reports, ad-hoc/notarization caveat
+- [x] ARCHITECTURE.md updated with Phase 17 completion documentation
+- [x] TESTING.md updated with external alpha test plan reference, triage workflow,
+  release-blocker policy
+- [x] No new runtime features, capture types, or product surface changes
+- [x] No external feedback received yet — intake system prepared and awaiting testers
+
+**P0/P1 bugs fixed in Phase 17:**
+- None. No external feedback has been received yet. No P0/P1 issues were found
+  in local QA through Phase 16.
+
+**P2/P3 issues deferred:**
+- All known P2/P3 issues from Phase 15A and Phase 16 remain deferred.
+  See previous phase sections for full deferred lists.
+
+**Next recommended phase:** Phase 18 — Next iteration based on alpha feedback,
+  or Phase 17A if P0/P1 bugs emerge from external testing.
+
+---
+
+## Phase 17 Implemented — External Alpha Feedback Workflow
+
+**Status:** IMPLEMENTED.
+
+Phase 17 prepares the app for real external alpha feedback and establishes
+clear processes for collecting, classifying, and responding to tester feedback.
+No new runtime features, capture types, or product surface changes.
+
+### External Alpha Feedback Workflow
+
+Feedback intake system:
+- `QA/External-Alpha-Feedback-Log.md` — central log with feedback ID, tester,
+  date, macOS version, Mac model, app version/build, signed/ad-hoc, feature
+  area, severity, summary, steps to reproduce, expected/actual result,
+  diagnostics attached, status (new/investigating/fixed/deferred/cannot
+  reproduce/by design), linked commit
+- `QA/External-Alpha-Bug-Report-Template.md` — structured template asking for
+  macOS version, Mac model, Apple Silicon/Intel, app version/build, installed
+  path, signed/ad-hoc/notarized status, Accessibility granted, Launch at Login,
+  paste mode, custom shortcut, copied content type, steps to reproduce,
+  expected/actual result, whether it happens every time, storage diagnostic
+  report if relevant, pasteboard diagnostic report if capture-related,
+  screenshot/screen recording if comfortable
+- `QA/External-Alpha-Triage-Rules.md` — P0/P1/P2/P3 classification with
+  specific criteria for each severity level and response guidelines
+- `QA/External-Alpha-Test-Plan.md` — 30-60 minute guided tester workflow
+  (23 steps: install, onboarding, capture, pasteback, save, search, shortcut
+  customization, image/PDF capture, app exclusions, storage dashboard, clear
+  actions, quit/relaunch, optional launch at login/reboot) + 1-3 day daily
+  use prompt
+- `QA/External-Alpha-Summary.md` — current status, known limitations,
+  decision criteria for Phase 17A/P0-P1/P2-P3/notarization readiness
+
+### Bug Report Template (Privacy Guidelines)
+
+The template includes clear privacy guidelines:
+- DO NOT include raw clipboard contents (text, URLs, filenames, passwords)
+- DO NOT include screenshots showing private clipboard content
+- Diagnostic reports are safe to share (no clipboard contents, no image/PDF data)
+- Describe copied content generically ("plain text from TextEdit" not the actual text)
+- Screenshots are optional
+- This is an alpha build — ad-hoc Gatekeeper warning is expected
+
+### Triage Rules
+
+P0 — Release Blocking:
+- App cannot launch, crashes repeatedly, data loss in Saved History,
+  Clear All Data corrupts app state, storage cleanup deletes wrong files,
+  clipboard capture completely broken, app hangs or causes severe system issue
+
+P1 — High Priority:
+- Automatic Paste impossible to recover after permission grant, shortcut
+  registration broken, saved history cannot save/delete, image/PDF blobs
+  missing or not cleaned up, app exclusions fail before content read,
+  privacy promise violated, release install flow unusable
+
+P2 — Medium Priority (Defer):
+- Target-app paste fidelity quirks, visual polish, minor copy issues,
+  unsupported format requests, Finder pasteback limitations, thumbnails
+  not ideal, storage chart requests
+
+P3 — Low Priority / Future Feature (Defer):
+- HEIC/GIF/BMP, OCR, PDF text search, cloud sync, auto-update,
+  tags/folders/collections, custom themes, multi-paste, arbitrary blobs,
+  notifications, Mac App Store, import/export
+
+### Feedback Log
+
+- Central tracking with feedback ID, tester, date, system info, severity,
+  summary, reproduction steps, expected/actual result, diagnostic attachment,
+  status, commit link
+- Status values: new, investigating, fixed, deferred, cannot reproduce, by design
+- Currently empty — no external testers have reported yet
+
+### No New Runtime Features
+
+Phase 17 adds no new runtime code, no new capture types, no new product
+surface. All changes are documentation, process, and preparation.
+
+**Next recommended phase:** Phase 18 — Next iteration based on alpha
+feedback, or Phase 17A if P0/P1 bugs emerge from external testing.
 
 ---
 

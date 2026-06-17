@@ -2,7 +2,7 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha 0.4.0 — External Alpha Release Candidate (Phase 16). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented and QA-hardened. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
+**Current app status:** Alpha 0.4.0 — External Alpha (Phase 17). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented and QA-hardened. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available. External alpha feedback intake system is in place.
 
 **Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
@@ -380,6 +380,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 15: Storage management and blob maintenance — storage dashboard in Preferences, StorageBreakdownSnapshot with counts by kind and size breakdown, BlobIntegrityAuditor for missing/orphan detection, orphan blob cleanup with user confirmation, missing blob handling in Saved History, storage diagnostic report, warning thresholds (250 MB/1 GB), Saved History footer blob info. 52 new tests (752 total). No new capture formats.
 - [x] Phase 15A: Storage management QA hardening — path safety hardening (symlink traversal protection in all enumeration loops), comprehensive tests (blob integrity, path safety, warning thresholds, Clear Saved History/Clear All Data, diagnostic report privacy, storage dashboard, regression), manual QA template. 50 new tests (802 total). No new capture formats.
 - [x] Phase 16: Alpha polish — product surface audit, menu bar restructured (clear groups, storage status line, Storage Diagnostics item), terminology standardized ("Current Session", "Saved History", "Copy Only", "Automatic Paste"), Quick Switcher/Saved History empty states improved, Preferences deduped (removed duplicate buttons), shortcut note improved, onboarding body text shortened and organized, error messages reviewed, empty states verified, tester packet created, release candidate notes created, QA results created, docs updated. No new capture formats.
+- [x] Phase 17: External alpha feedback workflow — feedback intake documents (feedback log, bug report template, triage rules, external alpha test plan, summary), tester packet updated with bug reporting and privacy guidelines, release candidate notes updated with Phase 17 status, README/ARCHITECTURE/TESTING updated. No new runtime features. No external feedback received yet.
 
 ## Shortcut Customization
 
@@ -451,8 +452,9 @@ Quit the app. Remove:
 
 No secure deletion is guaranteed. These are standard macOS file/user-defaults removal steps.
 
-### Current limitations
+### Current Limitations
 
+- **External alpha is in progress** — feedback intake system is prepared, awaiting testers
 - Image capture supports TIFF, PNG, and JPEG only (no GIF, HEIC, BMP, or arbitrary blobs)
 - PDF capture supports com.adobe.pdf and public.pdf only
 - No OCR or image analysis
@@ -481,6 +483,19 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 
 - **Tester Packet:** [Release/Alpha-0.4.0-Tester-Packet.md](Release/Alpha-0.4.0-Tester-Packet.md)
 - **Release Candidate Notes:** [Release/Alpha-0.4.0-RC-Notes.md](Release/Alpha-0.4.0-RC-Notes.md)
+- **Feedback Intake Documents:**
+  - Bug Report Template: [QA/External-Alpha-Bug-Report-Template.md](QA/External-Alpha-Bug-Report-Template.md)
+  - Triage Rules: [QA/External-Alpha-Triage-Rules.md](QA/External-Alpha-Triage-Rules.md)
+  - Test Plan: [QA/External-Alpha-Test-Plan.md](QA/External-Alpha-Test-Plan.md)
+  - Feedback Log: [QA/External-Alpha-Feedback-Log.md](QA/External-Alpha-Feedback-Log.md)
+  - Summary: [QA/External-Alpha-Summary.md](QA/External-Alpha-Summary.md)
 - **QA Results:** [QA/Results-Phase-16-Alpha-Polish.md](QA/Results-Phase-16-Alpha-Polish.md)
 - **Tester Instructions (Phase 11A):** [Release/Alpha-0.1.0-Tester-Instructions.md](Release/Alpha-0.1.0-Tester-Instructions.md)
 - **Release Notes (Phase 11A):** [Release/Alpha-0.1.0-Release-Notes.md](Release/Alpha-0.1.0-Release-Notes.md)
+
+### External Alpha Status
+
+- **External alpha testing has NOT yet begun.** The feedback intake system is prepared.
+- **Ad-hoc/notarization caveat:** The current build is ad-hoc signed only. Notarization is blocked pending Apple Developer ID credentials. Gatekeeper will show an "unidentified developer" warning — right-click > Open to bypass.
+- **Do not send private clipboard contents in bug reports.** See the [Bug Report Template](QA/External-Alpha-Bug-Report-Template.md) for privacy guidelines.
+- Testers should describe copied content generically (e.g. "plain text from TextEdit") without including the actual copied text, URLs, filenames, or image/PDF data in bug reports.

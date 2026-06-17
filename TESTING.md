@@ -1,5 +1,40 @@
 # Testing
 
+## External Alpha Test Plan
+
+Phase 17 introduces a structured external alpha test plan for real-world tester use.
+
+- **Test Plan:** [QA/External-Alpha-Test-Plan.md](QA/External-Alpha-Test-Plan.md)
+- **Bug Report Template:** [QA/External-Alpha-Bug-Report-Template.md](QA/External-Alpha-Bug-Report-Template.md)
+- **Triage Rules:** [QA/External-Alpha-Triage-Rules.md](QA/External-Alpha-Triage-Rules.md)
+- **Feedback Log:** [QA/External-Alpha-Feedback-Log.md](QA/External-Alpha-Feedback-Log.md)
+- **Summary:** [QA/External-Alpha-Summary.md](QA/External-Alpha-Summary.md)
+
+### Triage Workflow
+
+When external feedback arrives:
+1. Enter into `QA/External-Alpha-Feedback-Log.md` with unique ID and status `new`.
+2. Classify severity per `QA/External-Alpha-Triage-Rules.md`:
+   - **P0:** App cannot launch, crashes repeatedly, data loss, storage corruption, capture completely broken, system hang.
+   - **P1:** Automatic Paste unrecoverable, shortcut broken, saved history broken, blobs missing, exclusion fails, privacy violated, install flow broken.
+   - **P2 (defer):** Paste fidelity, visual polish, minor copy, unsupported format requests, thumbnail quality.
+   - **P3 (defer):** Feature requests (HEIC/GIF/BMP, OCR, cloud sync, auto-update, tags, etc.).
+3. Attempt to reproduce.
+4. P0/P1: fix, add regression test, update status to `fixed`.
+5. P2/P3: document in log, status to `deferred`.
+6. Cannot reproduce: status to `cannot reproduce`, ask tester for more info.
+7. By design: status to `by design`, explain to tester.
+
+### Release-Blocker Policy
+
+- **Only P0 and P1 bugs are fixed during Phase 17.**
+- P2 and P3 issues are documented and deferred to future phases.
+- No new features, capture types, or product surface are added.
+- All fixes include regression tests where practical.
+- After each fix: re-run `swift test`, build, and release verification.
+
+---
+
 ## Automated Tests
 
 Run unit tests:
