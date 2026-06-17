@@ -340,6 +340,20 @@ final class SavedHistoryStore: ObservableObject {
 
     // MARK: - Fetch
 
+    /// Fetch counts by kind. Returns (textLike, image, pdf).
+    func fetchCountByKind() -> (textLike: Int, image: Int, pdf: Int) {
+        guard let entries = try? fetchAll() else { return (0, 0, 0) }
+        var textLike = 0, image = 0, pdf = 0
+        for e in entries {
+            switch e.kind {
+            case .image: image += 1
+            case .pdf:   pdf += 1
+            default:     textLike += 1
+            }
+        }
+        return (textLike, image, pdf)
+    }
+
     func fetchAll() throws -> [SavedHistoryEntry] {
         guard let context else { throw SavedHistoryError.persistenceUnavailable }
         let descriptor = FetchDescriptor<SavedHistoryEntry>(

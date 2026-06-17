@@ -56,6 +56,14 @@ final class PreferencesWindowController {
         model.onSetGlobalShortcut = { candidate in AppPreferencesActions.shared.setGlobalShortcut?(candidate) }
         model.onResetGlobalShortcut = { AppPreferencesActions.shared.resetGlobalShortcut?() }
 
+        // Phase 15: Storage dashboard callbacks
+        model.onRequestRefreshStorage = { [weak model] in
+            model?.refreshStorageDashboard()
+        }
+        model.onRequestCleanUpOrphanBlobs = { AppPreferencesActions.shared.cleanUpOrphanBlobs?() }
+        model.onRequestCopyDiagnosticReport = { AppPreferencesActions.shared.copyDiagnosticReport?() }
+        model.onRequestRevealStorage = { AppPreferencesActions.shared.revealStorage?() }
+
         self.viewModel = model
 
         let view = PreferencesView(viewModel: model)
@@ -77,6 +85,11 @@ final class PreferencesWindowController {
     /// returned from System Settings).
     func refreshAccessibilityStatus() {
         viewModel?.refreshAccessibilityStatus()
+    }
+
+    /// Phase 15: Refresh only the storage dashboard.
+    func refreshStorageDashboard() {
+        viewModel?.refreshStorageDashboard()
     }
 
     // MARK: - Activation observer
@@ -166,4 +179,10 @@ final class AppPreferencesActions {
     var capturingChanged: (() -> Void)?
     var setGlobalShortcut: ((ShortcutDefinition) -> Void)?
     var resetGlobalShortcut: (() -> Void)?
+
+    // Phase 15: Storage dashboard
+    var refreshStorage: (() -> Void)?
+    var cleanUpOrphanBlobs: (() -> Void)?
+    var copyDiagnosticReport: (() -> Void)?
+    var revealStorage: (() -> Void)?
 }

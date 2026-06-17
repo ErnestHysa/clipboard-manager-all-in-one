@@ -1,5 +1,44 @@
 import Foundation
 
+/// Storage warning level for UI display.
+/// Advisory only — no automatic deletion occurs.
+enum StorageWarningLevel: Equatable {
+    case normal
+    case warning(String)
+    case critical(String)
+}
+
+/// Rich breakdown of saved storage for the storage dashboard.
+///
+/// Phase 15: provides counts by kind, blob breakdown, orphan/missing counts,
+/// and warning level for the Preferences storage dashboard.
+struct StorageBreakdownSnapshot: Equatable {
+    let savedItemCount: Int
+    let savedTextLikeCount: Int
+    let savedImageCount: Int
+    let savedPDFCount: Int
+
+    let swiftDataStoreBytes: Int64
+    let blobDirectoryBytes: Int64
+    let imageBlobBytes: Int64
+    let pdfBlobBytes: Int64
+    let thumbnailBytes: Int64
+    let orphanBlobBytes: Int64
+
+    let missingBlobCount: Int
+    let orphanBlobCount: Int
+    let totalSavedBytes: Int64
+    let warningLevel: StorageWarningLevel
+
+    let formattedSwiftDataStore: String
+    let formattedBlobDirectory: String
+    let formattedImageBlobs: String
+    let formattedPDFBlobs: String
+    let formattedThumbnails: String
+    let formattedOrphanBlobs: String
+    let formattedTotal: String
+}
+
 /// Snapshot of saved-history storage state for UI display.
 ///
 /// All fields are pre-computed so the struct is safe to pass across the main
@@ -111,6 +150,108 @@ enum StorageInspector {
             formattedBlobDirectorySize: formatBytes(blobSize),
             totalStorageSizeBytes: totalSize,
             formattedTotalStorageSize: formatBytes(totalSize)
+        )
+    }
+
+    // MARK: - Breakdown Snapshot (Phase 15)
+
+    /// Build a rich storage breakdown from saved entries and blob state.
+    ///
+    /// - Parameters:
+    ///   - entries: All saved history entries.
+    ///   - integrity: Optional blob integrity report (if nil, no orphan/missing info).
+    ///   - applicationSupportURL: The Application Support directory.
+    ///   - storeFileName: SwiftData store file name.
+    ///   - warningBytes: Blob byte threshold for warning level (default 250 MB).
+    ///   - criticalBytes: Blob byte threshold for critical level (default 1 GB).
+    /// - Returns: A StorageBreakdownSnapshot for the dashboard.
+    static func breakdown(
+        entries: [SavedHistoryEntry],
+        integrity: BlobIntegrityReport?,
+        applicationSupportURL: URL,
+        storeFileName: String = "SavedHistory.store",
+        warningBytes: Int64 = 262_144_000,
+        criticalBytes: Int64 = 1_073_741_824
+    ) -> StorageBreakdownSnapshot {
+        let storeURL = applicationSupportURL.appendingPathComponent(storeFileName)
+        let blobURL = applicationSupportURL.appendingPathComponent("Blobs", isDirectory: true)
+
+        // Count by kind
+        var textLike = 0
+        var imageCount = 0
+        var pdfCount = 0
+        for entry in entries {
+            switch entry.kind {
+            case .image: imageCount += 1
+            case .pdf:   pdfCount += 1
+            default:     textLike += 1
+            }
+        }
+
+        // Sizes
+        let storeBytes = fileSize(at: storeURL)
+        let blobDirBytes = directorySize(at: blobURL)
+
+        // Image vs PDF blob bytes by summing entry blobByteCount
+        var imgBytes: Int64 = 0
+        var pBytes: Int64 = 0
+        var thumbBytes: Int64 = 0
+        for entry in entries {
+            let size = Int64(entry.blobByteCount ?? 0)
+            switch entry.kind {
+            case .image: imgBytes += size
+            case .pdf:   pBytes += size
+            default:     break
+            }
+            // Estimate thumbnail size
+            if entry.thumbnailRelativePath != nil {
+                let thumbURL = blobURL.appendingPathComponent(entry.thumbnailRelativePath!)
+                thumbBytes += fileSize(at: thumbURL)
+            }
+        }
+
+        let orphanBytes = integrity?.orphanBytes ?? 0
+        let missingCount = integrity?.missingBlobPaths.count ?? 0
+        let orphanCount = integrity?.orphanBlobPaths.count ?? 0
+
+        let totalBytes = storeBytes + blobDirBytes
+
+        // Warning level
+        let warningLevel: StorageWarningLevel
+        if blobDirBytes >= criticalBytes {
+            warningLevel = .critical("Saved blob storage exceeds \(formatBytes(criticalBytes)). Consider reviewing and cleaning up saved items.")
+        } else if blobDirBytes >= warningBytes {
+            warningLevel = .warning("Saved images/PDFs are using significant disk space (\(formatBytes(blobDirBytes))).")
+        } else if orphanCount > 0 {
+            warningLevel = .warning("Unused blob files were found (\(orphanCount), \(formatBytes(orphanBytes))). You can clean them up.")
+        } else if missingCount > 0 {
+            warningLevel = .warning("Some saved items (\(missingCount)) are missing their backing files.")
+        } else {
+            warningLevel = .normal
+        }
+
+        return StorageBreakdownSnapshot(
+            savedItemCount: entries.count,
+            savedTextLikeCount: textLike,
+            savedImageCount: imageCount,
+            savedPDFCount: pdfCount,
+            swiftDataStoreBytes: storeBytes,
+            blobDirectoryBytes: blobDirBytes,
+            imageBlobBytes: imgBytes,
+            pdfBlobBytes: pBytes,
+            thumbnailBytes: thumbBytes,
+            orphanBlobBytes: orphanBytes,
+            missingBlobCount: missingCount,
+            orphanBlobCount: orphanCount,
+            totalSavedBytes: totalBytes,
+            warningLevel: warningLevel,
+            formattedSwiftDataStore: formatBytes(storeBytes),
+            formattedBlobDirectory: formatBytes(blobDirBytes),
+            formattedImageBlobs: formatBytes(imgBytes),
+            formattedPDFBlobs: formatBytes(pBytes),
+            formattedThumbnails: formatBytes(thumbBytes),
+            formattedOrphanBlobs: formatBytes(orphanBytes),
+            formattedTotal: formatBytes(totalBytes)
         )
     }
 

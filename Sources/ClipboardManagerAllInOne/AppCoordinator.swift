@@ -173,6 +173,12 @@ final class AppCoordinator {
         actions.capturingChanged = { [weak self] in self?.menuBarController?.refreshPauseLabel() }
         actions.setGlobalShortcut = { [weak self] candidate in self?.updateGlobalShortcut(candidate) }
         actions.resetGlobalShortcut = { [weak self] in self?.resetGlobalShortcutToDefault() }
+
+        // Phase 15: Storage dashboard actions
+        actions.refreshStorage = { [weak self] in self?.preferencesController?.refreshStorageDashboard() }
+        actions.cleanUpOrphanBlobs = { [weak self] in self?.cleanUpOrphanBlobs() }
+        actions.copyDiagnosticReport = { [weak self] in self?.copyDiagnosticReport() }
+        actions.revealStorage = { [weak self] in self?.revealStorageInFinder() }
     }
 
     /// Show the Preferences window. Brings the existing window forward if open.
@@ -572,6 +578,167 @@ final class AppCoordinator {
     }
 
     // MARK: - Clear All Data (Phase 6.5)
+
+    // MARK: - Phase 15: Storage Dashboard
+
+    /// Clean up orphan blobs with user confirmation.
+    private func cleanUpOrphanBlobs() {
+        guard savedStore.isAvailable else { return }
+
+        let entries = (try? savedStore.fetchAll()) ?? []
+        let blobURL = AppDirectories.shared.savedBlobsURL
+        let report = BlobIntegrityAuditor.audit(entries: entries, blobsDirectoryURL: blobURL)
+
+        guard !report.orphanBlobPaths.isEmpty else {
+            // No orphans — nothing to do.
+            return
+        }
+
+        let formattedSize = StorageInspector.formatBytes(report.orphanBytes)
+        let alert = NSAlert()
+        alert.messageText = "Clean Up Orphan Blobs"
+        alert.informativeText = """
+            Found \(report.orphanBlobPaths.count) unused blob file\(report.orphanBlobPaths.count == 1 ? "" : "s") \(report.orphanBlobPaths.count == 1 ? "not" : "not") referenced by any saved item, using \(formattedSize).
+
+            These files will be permanently deleted. This cannot be undone.
+
+            No saved items will be affected.
+            """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Clean Up")
+        alert.addButton(withTitle: "Cancel")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            let result = BlobIntegrityAuditor.deleteOrphanBlobs(
+                report: report,
+                blobsDirectoryURL: blobURL
+            )
+            #if DEBUG
+            print("[AppCoordinator] Orphan cleanup: deleted \(result.deletedCount), freed \(StorageInspector.formatBytes(result.deletedBytes)), failed \(result.failedPaths.count)")
+            #endif
+            // Refresh storage dashboard after cleanup.
+            preferencesController?.refreshStorageDashboard()
+        }
+    }
+
+    /// Copy the storage diagnostic report to the clipboard.
+    private func copyDiagnosticReport() {
+        let entries = (try? savedStore.fetchAll()) ?? []
+        let blobURL = AppDirectories.shared.savedBlobsURL
+        let integrity = BlobIntegrityAuditor.audit(entries: entries, blobsDirectoryURL: blobURL)
+        let snapshot = StorageInspector.breakdown(
+            entries: entries,
+            integrity: integrity,
+            applicationSupportURL: AppDirectories.shared.applicationSupportURL,
+            warningBytes: settings.savedBlobWarningBytes,
+            criticalBytes: settings.savedBlobCriticalBytes
+        )
+        let reportText = storageDiagnosticReportText(snapshot: snapshot, integrity: integrity)
+
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(reportText, forType: .string)
+
+        #if DEBUG
+        print("[AppCoordinator] Storage diagnostic report copied to clipboard.")
+        #endif
+    }
+
+    /// Reveal the Application Support directory in Finder.
+    private func revealStorageInFinder() {
+        let url = AppDirectories.shared.applicationSupportURL
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Generate a user-copyable storage diagnostic report.
+    private func storageDiagnosticReportText(
+        snapshot: StorageBreakdownSnapshot,
+        integrity: BlobIntegrityReport
+    ) -> String {
+        var lines: [String] = []
+        lines.append("=== Clipboard Manager — Storage Diagnostic Report ===")
+        lines.append("Generated: \(integrity.checkedAt.formatted())")
+        lines.append("")
+
+        // App info
+        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            lines.append("App version: \(version)")
+        }
+        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
+            lines.append("Build number: \(build)")
+        }
+        lines.append("")
+
+        // Storage paths
+        lines.append("Storage paths:")
+        lines.append("  Application Support: \(AppDirectories.shared.applicationSupportURL.path)")
+        lines.append("  Blobs directory: \(AppDirectories.shared.savedBlobsURL.path)")
+        lines.append("")
+
+        // Item counts
+        lines.append("Saved items:")
+        lines.append("  Total: \(snapshot.savedItemCount)")
+        lines.append("  Text/URL/RTF/HTML: \(snapshot.savedTextLikeCount)")
+        lines.append("  Images: \(snapshot.savedImageCount)")
+        lines.append("  PDFs: \(snapshot.savedPDFCount)")
+        lines.append("")
+
+        // Size breakdown
+        lines.append("Storage breakdown:")
+        lines.append("  Metadata store: \(snapshot.formattedSwiftDataStore)")
+        lines.append("  Image blobs: \(snapshot.formattedImageBlobs)")
+        lines.append("  PDF blobs: \(snapshot.formattedPDFBlobs)")
+        if snapshot.savedImageCount > 0 || snapshot.savedPDFCount > 0 {
+            lines.append("  Thumbnails: \(snapshot.formattedThumbnails)")
+        }
+        lines.append("  Total on disk: \(snapshot.formattedTotal)")
+        lines.append("")
+
+        // Integrity
+        lines.append("Blob integrity:")
+        lines.append("  Referenced blobs: \(integrity.referencedBlobPaths.count)")
+        lines.append("  Missing blobs: \(integrity.missingBlobPaths.count)")
+        lines.append("  Orphan blobs: \(integrity.orphanBlobPaths.count)")
+        if !integrity.missingBlobPaths.isEmpty {
+            lines.append("  Missing blob paths:")
+            for path in integrity.missingBlobPaths {
+                lines.append("    - \(path)")
+            }
+        }
+        if !integrity.orphanBlobPaths.isEmpty {
+            lines.append("  Orphan blob paths:")
+            for path in integrity.orphanBlobPaths {
+                lines.append("    - \(path)")
+            }
+        }
+        if snapshot.orphanBlobBytes > 0 {
+            lines.append("  Orphan blob size: \(snapshot.formattedOrphanBlobs)")
+        }
+        lines.append("")
+
+        // Warning level
+        switch snapshot.warningLevel {
+        case .normal:
+            lines.append("Status: Normal")
+        case .warning(let msg):
+            lines.append("Status: Warning — \(msg)")
+        case .critical(let msg):
+            lines.append("Status: Critical — \(msg)")
+        }
+        lines.append("")
+
+        // Privacy notes
+        lines.append("Notes:")
+        lines.append("  - No secure deletion is guaranteed.")
+        lines.append("  - No file contents are included in this report.")
+        lines.append("  - No image/PDF data is included.")
+        lines.append("  - No clipboard contents are included.")
+        lines.append("  - Storage warnings are advisory only. No automatic deletion occurs.")
+        lines.append("")
+        lines.append("=== End of Report ===")
+
+        return lines.joined(separator: "\n")
+    }
 
     /// Nuclear reset: clears session, saved history, onboarding, exclusions,
     /// and settings. Stops capture until onboarding is re-acknowledged.

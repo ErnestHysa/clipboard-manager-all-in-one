@@ -12,7 +12,7 @@
 
 ---
 
-## 0. Implemented through Phase 14
+## 0. Implemented through Phase 15
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
@@ -185,7 +185,154 @@ contradicts this checklist, this section is authoritative.
 - **No P0/P1 release-blocking bugs found.** P2 issues deferred to later phases.
 
 **Next recommended phase:**
-- **Phase 14A: PDF QA hardening** — after PDF capture is stable
+- **Phase 15A: Storage QA** — manual QA verification of storage dashboard, orphan cleanup, missing blob handling, and regression before proceeding to Phase 16 (Polish).
+
+---
+
+## Phase 15 Implemented — Storage Management and Blob Maintenance
+
+**Status:** IMPLEMENTED.
+
+Phase 15 adds storage visibility, blob integrity audit, orphan cleanup,
+missing blob handling, storage diagnostic reports, and clearer storage
+warnings. No new capture types or formats were added.
+
+**What was implemented:**
+- Storage dashboard in Preferences with counts by kind (text-like, image, PDF),
+  size breakdown (metadata store, image blobs, PDF blobs, thumbnails, orphan), and
+  warning messages.
+- `StorageBreakdownSnapshot` struct with rich breakdown data.
+- `StorageWarningLevel` enum (normal, warning, critical) with advisory messages.
+- `BlobIntegrityAuditor` that compares SwiftData records to Blobs/ files,
+  detecting missing blobs and orphan blobs without inspecting file contents.
+- `BlobIntegrityReport` with referenced/missing/orphan paths and byte counts.
+- `BlobCleanupResult` reporting deleted count, freed bytes, and failed paths.
+- Orphan blob cleanup with user confirmation (permanently deletes, not Trash).
+- Missing blob handling: SavedHistoryView shows "Image — Missing file" / "PDF — Missing file",
+  Copy/Paste disabled, Delete still works.
+- Storage diagnostic report (copyable from Preferences) containing app version,
+  storage paths, counts, sizes, integrity, and privacy notes.
+- Saved History footer shows blob size info when images/PDFs are saved.
+- Configurable storage warning thresholds: 250 MB (warning), 1 GB (critical).
+- Thresholds stored in SettingsManager (UserDefaults), used by breakdown function.
+- Refresh Storage button and Reveal Storage in Finder in Preferences.
+- 52 new Phase 15 tests (752 total, all passing).
+
+**Files created:**
+- `Sources/.../BlobIntegrityAuditor.swift` — audit and cleanup logic.
+- `Tests/.../Phase15Tests.swift` — 52 tests.
+
+**Files modified:**
+- `StorageInspector.swift` — added `StorageBreakdownSnapshot`, `StorageWarningLevel`,
+  `breakdown()` method with configurable thresholds.
+- `SavedHistoryStore.swift` — added `fetchCountByKind()`.
+- `PreferencesViewModel.swift` — added storage dashboard state (counts, sizes, warnings,
+  hasOrphanBlobs, hasMissingBlobs), `refreshStorageDashboard()`, Phase 15 callbacks.
+- `PreferencesView.swift` — added Storage section with dashboard UI, removed dead code.
+- `SavedHistoryView.swift` — updated footer with blob size info, added `hasBlobItems`/
+  `formattedBlobSize` parameters.
+- `SavedHistoryWindowController.swift` — passes blob info to SavedHistoryView.
+- `SettingsManager.swift` — added `savedBlobWarningBytes`/`savedBlobCriticalBytes`.
+- `AppCoordinator.swift` — added `cleanUpOrphanBlobs()`, `copyDiagnosticReport()`,
+  `revealStorageInFinder()`, `storageDiagnosticReportText()`, Phase 15 action wiring.
+- `PreferencesWindowController.swift` — added Phase 15 callbacks to AppPreferencesActions,
+  `refreshStorageDashboard()`.
+
+**Privacy guarantees preserved:**
+- No new capture types or formats.
+- No OCR, no image analysis, no PDF text extraction.
+- No file contents inspected during audit (only metadata/size).
+- No image/PDF data dumped in diagnostic report.
+- No network activity.
+- Explicit-save model unchanged (no auto-persist).
+- No secure deletion claim.
+- Storage warnings are advisory only — no automatic deletion.
+- Orphan cleanup deletes only unreferenced files inside Blobs/ directory.
+- Path traversal rejected during audit and cleanup.
+
+**P0/P1 bugs found and fixed:** None. Phase 14A code was well-structured.
+
+**P2 issues deferred:**
+- Visual polish on storage dashboard (layout, spacing refinement).
+- Storage dashboard historical trending or graphs.
+- Scheduled/automatic orphan cleanup.
+- Storage quotas or hard caps.
+
+**Next recommended phase:** Phase 15A — Storage QA (manual verification of storage
+workflows before proceeding to Phase 16: Polish).
+
+---
+
+## Phase 14A Implemented — PDF Capture QA Hardening
+
+**Status:** IMPLEMENTED.
+
+Phase 14A hardens PDF capture through enhanced diagnostics, blob edge-case
+testing, pasteback hardening, and privacy verification. No new capture types
+or features were added.
+
+**What was implemented:**
+- PasteboardDiagnostics extended with PDF fields: pdfTypes, pdfByteCountByType,
+  chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder.
+- No PDF data dumped in diagnostics — UTIs and byte counts only.
+- Blob edge case hardening: missing PDF blob read returns nil, missing PDF
+  blob delete does not crash, corrupted relative paths rejected, deleteAll
+  when directory absent handled, totalBytes with image+PDF blobs verified.
+- Saved history blob cleanup: delete PDF entry removes blob and thumbnail,
+  clear all removes both image and PDF blobs.
+- Storage inspector PDF inclusion: blob directory size reflects PDF blobs,
+  total storage reflects image + PDF combined usage.
+- Pasteback hardening: PDF type included on pasteboard, text fallback present,
+  page count in fallback text, invalid PDF data handled gracefully, missing
+  blob falls back to [PDF] text.
+- 60 new Phase 14A tests (700 total, all passing).
+- QA results template created at QA/Results-Phase-14A-PDF-QA.md.
+- PDF QA release notes at Release/Alpha-0.3.0-PDF-QA-Notes.md.
+- TESTING.md updated with Phase 14A QA workflow.
+
+**Files created:**
+- `Tests/.../Phase14ATests.swift` — PDF diagnostics, blob edge case, pasteback,
+  privacy, and regression tests (60 tests).
+- `QA/Results-Phase-14A-PDF-QA.md` — Manual QA template with PDF source/target
+  matrices, blob cleanup checks, privacy verification, and regression checks.
+- `Release/Alpha-0.3.0-PDF-QA-Notes.md` — Release notes for PDF QA hardening.
+
+**Files modified:**
+- `PasteboardDiagnostics.swift` — Added pdfTypes, pdfByteCountByType,
+  chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder fields to
+  PasteboardDiagnosticSnapshot and snapshot() factory.
+- `Phase10ATests.swift` — Updated all 6 PasteboardDiagnosticSnapshot
+  constructors with new PDF fields.
+- `Phase9ATests.swift` — Updated all 4 PasteboardDiagnosticSnapshot
+  constructors with new PDF fields.
+- `TESTING.md` — Added Phase 14A QA workflow section.
+- `README.md` — Updated app status to Phase 14A.
+
+**P0/P1 bugs found and fixed:** None in code audit. PDF capture code from
+Phase 14 was well-structured. The main hardening value is in the tests,
+edge case handling, and diagnostics.
+
+**P2 issues deferred:**
+- Target-app-specific PDF paste fidelity variations.
+- PDF thumbnail visual polish.
+- Same visual PDF with different bytes not deduplicating.
+- Richer PDF preview/detail viewer.
+- PDF text extraction and content indexing (intentionally out of scope).
+- OCR (intentionally out of scope).
+- Arbitrary blob and unknown UTI capture (intentionally out of scope).
+
+**What was NOT changed:**
+- No new capture types (no arbitrary blob, no unknown UTI).
+- No OCR or PDF text extraction.
+- No PDF content indexing.
+- No full PDF viewer or page navigation.
+- No embedded resource inspection.
+- No network upload or cloud sync.
+- No UI redesign.
+- No third-party dependencies.
+
+**Next recommended phase:** Phase 15 — Polish (HEIC/GIF/BMP support, storage
+warnings, richer preview UI).
 
 ---
 

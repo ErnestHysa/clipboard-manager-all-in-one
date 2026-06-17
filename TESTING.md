@@ -33,6 +33,8 @@ Current test suites (488+ tests):
 - `Phase10ATests` (Phase 10A) — RTF/HTML hardening, browser URL heuristic, diagnostics extension
 - `Phase13Tests` (Phase 13) — Image detection/planner, image normalization, BlobStorageManager, image saved history, pasteboard writer images, thumbnail generation, size caps
 
+- `Phase15Tests` (52 tests) — StorageInspector breakdown snapshots, BlobIntegrityAuditor audit and cleanup, isUnsafePath checks, orphan blob deletion, storage warning levels, PreferencesVM dashboard state, save/delete/clear regression for all 7 capture types
+
 ### Behaviors requiring manual QA (hard to unit test)
 
 - Full capture pipeline (ClipboardMonitor polling + AppKit pasteboard access)
@@ -571,6 +573,264 @@ If second-Mac QA is not available, record as **BLOCKED** in the QA results.
 > **Phase 12** is a design-only phase for image/PDF/blob capture. No runtime
 > implementation was performed. No manual runtime QA is required for image,
 > PDF, or blob capture at this stage.
+
+---
+
+## Phase 15 — Storage Management and Blob Maintenance
+
+> **Phase 15** adds storage visibility, blob integrity audit, orphan cleanup,
+> missing blob handling, storage diagnostic reports, and clearer storage warnings.
+> No new capture types or formats.
+
+### Automated Tests Added (Phase 15)
+
+- `Phase15Tests` (52 tests) — StorageInspector breakdown snapshots (empty storage,
+  text-only, image/PDF counts, mixed counts, blob byte summation, thumbnail size,
+  missing/orphan blob counts, warning levels normal/warning/critical),
+  BlobIntegrityAuditor audit (no blobs, referenced exists/missing, orphan detection,
+  invalid path rejection, thumbnail tracking, orphan byte count), isUnsafePath
+  checks, cleanup (delete orphan, do not delete referenced, safe when directory
+  missing, confined to blob directory), PreferencesVM dashboard state,
+  save/delete/clear regression for all 7 capture types (plain text, URL, file
+  reference, rich text, HTML, image, PDF), shortcut and Accessibility regression.
+
+### New Components
+
+- `StorageBreakdownSnapshot` — rich breakdown by kind, byte counts, warning level
+- `StorageWarningLevel` — normal / warning / critical with messages
+- `BlobIntegrityAuditor` — compares SwiftData records to Blobs/ files
+- `BlobIntegrityReport` — referenced/missing/orphan paths, invalid paths
+- `BlobCleanupResult` — deleted count, freed bytes, failed paths
+- `StorageInspector.breakdown()` — builds breakdown from entries + audit
+
+### Storage Dashboard (Preferences)
+
+- [ ] Open Preferences → Storage section
+- [ ] Confirm saved item counts shown: text-like, images, PDFs
+- [ ] Confirm size breakdown: metadata store, image blobs, PDF blobs, thumbnails, total
+- [ ] Confirm warning messages appear when applicable (blob size, orphans, missing)
+- [ ] Click Refresh Storage — counts and sizes update
+- [ ] Click Reveal Storage in Finder — Application Support folder opens
+- [ ] Click Copy Diagnostic Report — paste into TextEdit to verify report content
+- [ ] Report contains: app version, storage paths, counts, sizes, integrity, privacy notes
+
+### Orphan Blob Cleanup
+
+- [ ] Save an image or PDF
+- [ ] Manually create a fake file in the Blobs/ directory (e.g. `touch ~/Library/Application\ Support/com.local.clipboard-manager-all-in-one/Blobs/fake.bin`)
+- [ ] Open Preferences → Storage
+- [ ] Confirm "Unused blob files were found" warning appears
+- [ ] Confirm "Clean Up Orphan Blobs…" button is visible
+- [ ] Click Clean Up Orphan Blobs…
+- [ ] Confirm confirmation alert shows orphan count and size
+- [ ] Click Clean Up — confirm fake file is deleted
+- [ ] Confirm referenced blobs remain (saved items still work)
+
+### Missing Blob Handling
+
+- [ ] Save an image or PDF
+- [ ] Manually delete the blob file from Blobs/ (keep the saved record)
+- [ ] Open Saved History
+- [ ] Confirm "Image — Missing file" or "PDF — Missing file" is shown
+- [ ] Confirm Copy and Paste buttons are disabled
+- [ ] Confirm Delete still works (removes the metadata record)
+- [ ] Open Preferences → Storage
+- [ ] Confirm "Some saved items are missing their backing files" warning appears
+- [ ] Click Open Saved History to Review → confirm it opens Saved History
+
+### Storage Warning Thresholds
+
+- [ ] Blob storage warning at 250 MB (advisory, no automatic deletion)
+- [ ] Blob storage critical at 1 GB (advisory, no automatic deletion)
+- [ ] Thresholds configurable via SettingsManager (UserDefaults)
+- [ ] Saved History item count warning unchanged (1000 items default)
+- [ ] No automatic deletion at any threshold
+
+### Saved History Footer
+
+- [ ] With text-only saved items: footer shows "N saved items • X on disk"
+- [ ] With images/PDFs saved: footer shows "N saved items • X on disk including Y MB images/PDFs"
+- [ ] Footer updates after save/delete operations
+
+### Clear / Delete Behavior
+
+- [ ] Clear Saved History: deletes all saved records and referenced blobs best-effort
+- [ ] Clear All Data: deletes Blobs directory and recreates it
+- [ ] Delete individual saved item: deletes blob and thumbnail best-effort
+- [ ] Orphan blobs after Clear Saved History: can be cleaned via Clean Up Orphan Blobs
+
+### Privacy / Storage Implications
+
+- [ ] No secure deletion claimed
+- [ ] No automatic deletion of user data
+- [ ] No file contents inspected during audit
+- [ ] No image/PDF data dumped in diagnostic report
+- [ ] No network activity
+- [ ] Storage warnings are advisory only
+- [ ] Explicit-save model unchanged (no auto-persist)
+
+### Regression (Phase 15)
+
+- [ ] Plain text capture unchanged
+- [ ] URL capture unchanged
+- [ ] File reference capture unchanged
+- [ ] Rich text / HTML capture unchanged
+- [ ] Image capture unchanged
+- [ ] PDF capture unchanged
+- [ ] Shortcut customization persists
+- [ ] Star click save still works
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Clear All Data resets everything
+- [ ] 752 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+---
+
+## Phase 14A — PDF QA Hardening
+
+> **Phase 14A** hardens PDF capture through enhanced diagnostics, blob edge-case
+> testing, pasteback hardening, and comprehensive regression tests. No new capture
+> types or features.
+
+### Automated Tests Added (Phase 14A)
+
+- `Phase14ATests` (60 tests) — PasteboardDiagnostics PDF fields (pdfTypes, pdfByteCountByType,
+  chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder), PDF detection priority
+  edge cases (nil/empty PDF, unsupported type), PDF thumbnail aspect ratio and max
+  dimension, multi-page page count, blob edge cases (missing blob read/delete,
+  corrupted path, delete all when directory absent, total bytes with image+PDF),
+  saved history blob/thumbnail cleanup (delete PDF entry, clear all removes both
+  image and PDF blobs), storage inspector PDF inclusion, pasteback PDF hardening
+  (PDF type on pasteboard, text fallback, page count in fallback, invalid data,
+  missing blob graceful failure), PDF payload edge cases (zero/negative/large page
+  counts, nil thumbnail), capture limits formatting, saved history entry PDF fields,
+  privacy verification (no extracted text, no plain text with PDF content), and
+  regression for all 7 capture types.
+
+### PDF Diagnostics Fields
+
+`PasteboardDiagnosticSnapshot` now includes:
+
+- `hasPDF` — whether any known PDF type is on the pasteboard (Phase 14)
+- `pdfTypes` — array of PDF UTIs present (com.adobe.pdf, public.pdf)
+- `pdfByteCountByType` — dictionary of byte counts keyed by UTI
+- `chosenPDFType` — which PDF type would be read (com.adobe.pdf > public.pdf priority)
+- `pdfWithinSessionCap` — whether the chosen PDF is within the 25 MB session cap
+- `firstPDFTypeOrder` — PDF types in first-item priority order
+
+Usage:
+```swift
+let snap = PasteboardDiagnostics.snapshot()
+print(snap.formatted())
+```
+
+No PDF data is dumped. Only UTIs and byte counts are reported.
+
+### PDF Source Matrix (Manual QA)
+
+| # | Source App | Copy Method | Expected Kind | Notes |
+|---|-----------|------------|---------------|-------|
+| 1 | Preview (Copy page) | Cmd+C on page | pdf | com.adobe.pdf type |
+| 2 | Preview (Select All, Copy) | Cmd+A, Cmd+C | pdf | Full PDF data |
+| 3 | Safari (Copy PDF content) | If browser copies PDF | pdf | May vary by browser |
+| 4 | Mail (Copy PDF attachment) | Copy from Mail | pdf | |
+| 5 | Notes (Copy PDF content) | Copy from Notes | pdf | |
+| 6 | Finder (Copy PDF file) | Cmd+C on PDF file | fileReference | Must remain fileReference |
+| 7 | Generated single-page PDF | Copy from Preview | pdf | |
+| 8 | Generated multi-page PDF | Copy from Preview | pdf | |
+| 9 | TextEdit (Copy text) | Cmd+C | plainText | Must NOT be PDF |
+
+### PDF Pasteback Target Matrix (Manual QA)
+
+| # | Target App | Expected | Notes |
+|---|-----------|----------|-------|
+| 1 | Preview | PDF pastes or new document | Target-app dependent |
+| 2 | Mail compose | PDF attachment | Typically accepts PDFs |
+| 3 | Finder | PDF file created | Pastes as .pdf clipping |
+| 4 | Notes | [PDF] text or attachment | Varies by Notes version |
+| 5 | TextEdit (plain text) | [PDF] text only | Expected fallback |
+| 6 | Safari | [PDF] text or paste | Browser-dependent |
+
+### PDF Quick Switcher Checks (Manual QA)
+
+- [ ] PDF entry shows "PDF" as title
+- [ ] PDF entry shows page count and size in subtitle (e.g. "1 page • 245 KB")
+- [ ] PDF entry shows doc.richtext icon (or first-page thumbnail if available)
+- [ ] Star click saves PDF without pasting
+- [ ] Row click copies/pastes PDF (depending on paste mode)
+- [ ] Right-click context menu works for PDF entries
+
+### PDF Save / Persistence Checks (Manual QA)
+
+- [ ] Save PDF from Quick Switcher (star or Cmd+S)
+- [ ] Quit and relaunch
+- [ ] Open Saved History — saved PDF appears
+- [ ] Copy saved PDF — pastes correctly
+- [ ] Delete saved PDF — removed from history, blob file deleted
+- [ ] Verify blob file exists in `Blobs/` for saved PDFs
+- [ ] Verify no blob file in `Application Support` for unsaved PDFs
+
+### PDF Blob Management Checks (Manual QA)
+
+- [ ] Clear Saved History removes PDF blobs
+- [ ] Clear All Data removes all blobs (PDF + image)
+- [ ] Delete individual saved PDF removes its blob file
+- [ ] Delete individual saved PDF removes its thumbnail
+- [ ] Missing blob shows warning state, Copy/Paste disabled
+- [ ] Blob storage size reflects PDF + image usage in Preferences
+- [ ] Storage display updates after PDF save/delete
+
+### PDF Size Limit Checks (Manual QA)
+
+- [ ] Copy oversized PDF (> 25 MB) — confirm skipped (falls back to text if available)
+- [ ] Save oversized PDF — confirm error message shown
+
+### PDF Thumbnail / Page Count Checks (Manual QA)
+
+- [ ] Single-page PDF shows "1 page"
+- [ ] Multi-page PDF shows correct page count
+- [ ] Thumbnail generated for first page
+- [ ] Thumbnail preserves aspect ratio
+- [ ] Thumbnail capped at 256px max dimension
+- [ ] Invalid PDF returns nil thumbnail (no crash)
+- [ ] Invalid PDF returns nil page count (no crash)
+- [ ] Huge page dimensions do not crash
+- [ ] Thumbnail failure does not block capture
+- [ ] Page count failure does not block capture
+
+### Privacy Verification (Manual QA)
+
+- [ ] Finder PDF file copy remains file reference, NOT PDF blob
+- [ ] No PDF text extraction or OCR performed
+- [ ] No PDF content indexing
+- [ ] No embedded image extraction
+- [ ] No network activity
+- [ ] Current session PDF disappears after quit
+- [ ] Saved PDF persists only after explicit save
+- [ ] Clear All Data removes blob directory best-effort
+- [ ] No secure deletion claim
+
+### Regression Checks (Phase 14A)
+
+- [ ] Plain text capture unchanged
+- [ ] URL capture unchanged
+- [ ] File reference capture unchanged
+- [ ] Rich text / HTML capture unchanged
+- [ ] Image capture unchanged
+- [ ] Shortcut customization persists
+- [ ] Star click save still works
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Clear All Data resets everything
+- [ ] 700 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+---
 
 ## Phase 14 — PDF Capture QA
 

@@ -73,13 +73,19 @@ final class SavedHistoryWindowController {
             ? "Saved history is getting large. Review or clear old items."
             : nil
 
+        // Phase 15: determine blob info for footer
+        let hasBlobItems = entries.contains { $0.kind == .image || $0.kind == .pdf }
+        let blobSizeStr: String? = hasBlobItems ? storageStatus.formattedBlobDirectorySize : nil
+
         let view = SavedHistoryView(
             entries: entries,
             savedCount: savedCount,
-            formattedStorageSize: storageStatus.formattedSavedHistorySize,
+            formattedStorageSize: storageStatus.formattedTotalStorageSize,
             storageWarning: warning,
             canPaste: canPaste,
             initialQuery: initialQuery,
+            hasBlobItems: hasBlobItems,
+            formattedBlobSize: blobSizeStr,
             onCopy: { [weak self] entry in
                 self?.copyEntry(entry)
             },

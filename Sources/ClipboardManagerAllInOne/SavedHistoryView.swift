@@ -13,6 +13,8 @@ struct SavedHistoryView: View {
     let savedCount: Int
     let formattedStorageSize: String
     let storageWarning: String?
+    let hasBlobItems: Bool
+    let formattedBlobSize: String?
     let canPaste: Bool
     let initialQuery: String
     let onCopy: (SavedHistoryEntry) -> Void
@@ -32,6 +34,8 @@ struct SavedHistoryView: View {
         storageWarning: String? = nil,
         canPaste: Bool,
         initialQuery: String = "",
+        hasBlobItems: Bool = false,
+        formattedBlobSize: String? = nil,
         onCopy: @escaping (SavedHistoryEntry) -> Void,
         onPaste: @escaping (SavedHistoryEntry) -> Void,
         onDelete: @escaping (SavedHistoryEntry) -> Void,
@@ -44,6 +48,8 @@ struct SavedHistoryView: View {
         self.storageWarning = storageWarning
         self.canPaste = canPaste
         self.initialQuery = initialQuery
+        self.hasBlobItems = hasBlobItems
+        self.formattedBlobSize = formattedBlobSize
         self.onCopy = onCopy
         self.onPaste = onPaste
         self.onDelete = onDelete
@@ -155,9 +161,15 @@ struct SavedHistoryView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s") \u{2022} \(formattedStorageSize) on disk")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if hasBlobItems, let blobSize = formattedBlobSize {
+                        Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s") \u{2022} \(formattedStorageSize) on disk including \(blobSize) images/PDFs")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(savedCount) saved item\(savedCount == 1 ? "" : "s") \u{2022} \(formattedStorageSize) on disk")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if !entries.isEmpty {

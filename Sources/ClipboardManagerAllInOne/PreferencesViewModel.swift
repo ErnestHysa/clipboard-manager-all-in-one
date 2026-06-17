@@ -34,6 +34,27 @@ final class PreferencesViewModel: ObservableObject {
     @Published var savedHistoryWarningItemCount: Int
     @Published var sessionItemCount: Int
 
+    // MARK: - Phase 15: Storage Dashboard
+    @Published var storageTextLikeCount: Int = 0
+    @Published var storageImageCount: Int = 0
+    @Published var storagePDFCount: Int = 0
+    @Published var storageMissingBlobCount: Int = 0
+    @Published var storageOrphanBlobCount: Int = 0
+    @Published var storageOrphanBlobBytes: String = "0 B"
+    @Published var storageWarningMessage: String?
+    @Published var storageCriticalMessage: String?
+    @Published var storageOrphanWarningMessage: String?
+    @Published var storageMissingWarningMessage: String?
+    @Published var storageWarningLevel: StorageWarningLevel = .normal
+    @Published var hasOrphanBlobs: Bool = false
+    @Published var hasMissingBlobs: Bool = false
+    // Formatted size breakdown
+    @Published var storageSwiftDataSize: String = "0 B"
+    @Published var storageBlobDirSize: String = "0 B"
+    @Published var storageImageBlobSize: String = "0 B"
+    @Published var storagePDFBlobSize: String = "0 B"
+    @Published var storageThumbnailSize: String = "0 B"
+
     // MARK: - Shortcut (Phase 8C)
     @Published var globalShortcut: ShortcutDefinition
     @Published var shortcutError: String?
@@ -55,6 +76,16 @@ final class PreferencesViewModel: ObservableObject {
     var onPasteModeChanged: ((PasteMode) -> Void)?
     /// Fired after the user toggles capture so the menu bar label can refresh.
     var onCapturingChanged: ((Bool) -> Void)?
+
+    // Phase 15: Storage dashboard actions
+    /// User asked to refresh the storage dashboard.
+    var onRequestRefreshStorage: (() -> Void)?
+    /// User asked to clean up orphan blobs.
+    var onRequestCleanUpOrphanBlobs: (() -> Void)?
+    /// User asked to copy the storage diagnostic report.
+    var onRequestCopyDiagnosticReport: (() -> Void)?
+    /// User asked to reveal the storage folder in Finder.
+    var onRequestRevealStorage: (() -> Void)?
 
     // MARK: - Injected system checks
 
@@ -132,6 +163,90 @@ final class PreferencesViewModel: ObservableObject {
         blobStorageSize = status.formattedBlobDirectorySize
         totalStorageSize = status.formattedTotalStorageSize
         savedHistoryStorePath = status.savedHistoryStoreURL.path
+
+        refreshStorageDashboard()
+    }
+
+    /// Refresh only the storage dashboard — called after cleanup operations
+    /// or explicit refresh.
+    func refreshStorageDashboard() {
+        guard savedStore.isAvailable else {
+            clearStorageDashboard()
+            return
+        }
+
+        let entries = (try? savedStore.fetchAll()) ?? []
+        let blobURL = AppDirectories.shared.savedBlobsURL
+        let integrity = BlobIntegrityAuditor.audit(
+            entries: entries,
+            blobsDirectoryURL: blobURL
+        )
+
+        let snapshot = StorageInspector.breakdown(
+            entries: entries,
+            integrity: integrity,
+            applicationSupportURL: AppDirectories.shared.applicationSupportURL,
+            warningBytes: settings.savedBlobWarningBytes,
+            criticalBytes: settings.savedBlobCriticalBytes
+        )
+
+        storageTextLikeCount = snapshot.savedTextLikeCount
+        storageImageCount = snapshot.savedImageCount
+        storagePDFCount = snapshot.savedPDFCount
+        storageMissingBlobCount = snapshot.missingBlobCount
+        storageOrphanBlobCount = snapshot.orphanBlobCount
+        storageOrphanBlobBytes = snapshot.formattedOrphanBlobs
+        storageSwiftDataSize = snapshot.formattedSwiftDataStore
+        storageBlobDirSize = snapshot.formattedBlobDirectory
+        storageImageBlobSize = snapshot.formattedImageBlobs
+        storagePDFBlobSize = snapshot.formattedPDFBlobs
+        storageThumbnailSize = snapshot.formattedThumbnails
+        storageWarningLevel = snapshot.warningLevel
+        hasOrphanBlobs = snapshot.orphanBlobCount > 0
+        hasMissingBlobs = snapshot.missingBlobCount > 0
+
+        // Compute warning messages
+        storageWarningMessage = nil
+        storageCriticalMessage = nil
+        storageOrphanWarningMessage = nil
+        storageMissingWarningMessage = nil
+
+        switch snapshot.warningLevel {
+        case .normal:
+            break
+        case .warning(let msg):
+            storageWarningMessage = msg
+        case .critical(let msg):
+            storageCriticalMessage = msg
+        }
+
+        if hasOrphanBlobs {
+            storageOrphanWarningMessage = "Unused blob files were found (\(storageOrphanBlobCount), \(storageOrphanBlobBytes)). You can clean them up."
+        }
+        if hasMissingBlobs {
+            storageMissingWarningMessage = "\(storageMissingBlobCount) saved item\(storageMissingBlobCount == 1 ? "" : "s") are missing their backing files."
+        }
+    }
+
+    private func clearStorageDashboard() {
+        storageTextLikeCount = 0
+        storageImageCount = 0
+        storagePDFCount = 0
+        storageMissingBlobCount = 0
+        storageOrphanBlobCount = 0
+        storageOrphanBlobBytes = "0 B"
+        storageWarningMessage = nil
+        storageCriticalMessage = nil
+        storageOrphanWarningMessage = nil
+        storageMissingWarningMessage = nil
+        storageWarningLevel = .normal
+        hasOrphanBlobs = false
+        hasMissingBlobs = false
+        storageSwiftDataSize = "0 B"
+        storageBlobDirSize = "0 B"
+        storageImageBlobSize = "0 B"
+        storagePDFBlobSize = "0 B"
+        storageThumbnailSize = "0 B"
     }
 
     // MARK: - General
@@ -191,6 +306,12 @@ final class PreferencesViewModel: ObservableObject {
     func openSavedHistory() { onRequestOpenSavedHistory?() }
     func openPrivacyNotice() { onRequestOpenPrivacyNotice?() }
     func manageExcludedApps() { onRequestManageExcludedApps?() }
+
+    // Phase 15: Storage dashboard actions
+    func refreshStorage() { onRequestRefreshStorage?() }
+    func cleanUpOrphanBlobs() { onRequestCleanUpOrphanBlobs?() }
+    func copyDiagnosticReport() { onRequestCopyDiagnosticReport?() }
+    func revealStorage() { onRequestRevealStorage?() }
 
     // MARK: - Derived display strings (pure, testable)
 
@@ -291,12 +412,11 @@ final class PreferencesViewModel: ObservableObject {
         savedHistoryAvailable ? totalStorageSize : "Unavailable"
     }
 
-    /// Whether blob storage exceeds warning threshold.
+    /// Whether blob storage exceeds warning threshold (Phase 15).
     var blobStorageWarning: String? {
-        guard savedHistoryAvailable else { return nil }
-        let status = storageStatusProvider()
-        guard status.blobDirectorySizeBytes > Int64(ImageCaptureLimits.savedBlobWarningBytes) else { return nil }
-        return "Saved blob storage is using \(status.formattedBlobDirectorySize). Review Saved History to free space."
+        if let msg = storageCriticalMessage { return msg }
+        if let msg = storageWarningMessage { return msg }
+        return nil
     }
 
     // MARK: - Accessibility diagnostic (Phase 8B)

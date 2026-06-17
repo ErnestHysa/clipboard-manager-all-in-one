@@ -30,6 +30,21 @@ struct PasteboardDiagnosticSnapshot {
     /// Whether known PDF data is available on any item.
     /// Phase 14: added for PDF diagnostics.
     let hasPDF: Bool
+    /// Array of PDF UTI strings available across all items.
+    /// Phase 14A: added for PDF QA diagnostics.
+    let pdfTypes: [String]
+    /// Byte count of each PDF type on the first item, keyed by UTI.
+    /// Phase 14A: added for PDF QA diagnostics.
+    let pdfByteCountByType: [String: Int]
+    /// The chosen PDF type that would be read (first priority: com.adobe.pdf > public.pdf).
+    /// Phase 14A: added for PDF QA diagnostics.
+    let chosenPDFType: String?
+    /// Whether the chosen PDF is within the session size cap.
+    /// Phase 14A: added for PDF QA diagnostics.
+    let pdfWithinSessionCap: Bool
+    /// The first PDF type in priority order from the pasteboard type list.
+    /// Phase 14A: shows which PDF type appears first (highest fidelity).
+    let firstPDFTypeOrder: [String]
     /// Array of image UTI strings available across all items.
     /// Phase 13A: added for image QA diagnostics.
     let imageTypes: [String]
@@ -74,6 +89,22 @@ struct PasteboardDiagnosticSnapshot {
         lines.append("hasHTML: \(hasHTML)")
         lines.append("hasImage: \(hasImage)")
         lines.append("hasPDF: \(hasPDF)")
+        if !pdfTypes.isEmpty {
+            lines.append("pdfTypes: \(pdfTypes.joined(separator: ", "))")
+        }
+        if !pdfByteCountByType.isEmpty {
+            lines.append("pdfByteCountByType:")
+            for (uti, count) in pdfByteCountByType.sorted(by: { $0.key < $1.key }) {
+                lines.append("  \(uti): \(PDFCaptureLimits.formatBytes(count))")
+            }
+        }
+        if let chosen = chosenPDFType {
+            lines.append("chosenPDFType: \(chosen)")
+        }
+        lines.append("pdfWithinSessionCap: \(pdfWithinSessionCap)")
+        if !firstPDFTypeOrder.isEmpty {
+            lines.append("firstPDFTypeOrder: \(firstPDFTypeOrder.joined(separator: ", "))")
+        }
         if !imageTypes.isEmpty {
             lines.append("imageTypes: \(imageTypes.joined(separator: ", "))")
         }
@@ -163,7 +194,9 @@ enum PasteboardDiagnostics {
         let imageTypes: [String] = allTypes.filter { knownImageUTIs.contains($0) }
 
         // Phase 14: PDF detection
-        let hasPDF = allTypes.contains(where: { ["com.adobe.pdf", "public.pdf"].contains($0) })
+        let knownPDFUTIs = ["com.adobe.pdf", "public.pdf"]
+        let hasPDF = allTypes.contains(where: { knownPDFUTIs.contains($0) })
+        let pdfTypes: [String] = allTypes.filter { knownPDFUTIs.contains($0) }
 
         // First item type order (preserves NSPasteboard fidelity ordering)
         let firstItemTypeOrder: [String] = items.first?.types.map { $0.rawValue } ?? []
@@ -200,6 +233,37 @@ enum PasteboardDiagnostics {
                   let byteCount = imageByteCountByType[chosen] else { return false }
             return byteCount <= ImageCaptureLimits.maxSessionImageBytes
         }()
+
+        // Phase 14A: PDF byte counts and chosen type
+        let pdfByteCountByType: [String: Int] = {
+            guard hasPDF, let item = firstItem else { return [:] }
+            var dict: [String: Int] = [:]
+            for uti in pdfTypes {
+                let pbType = NSPasteboard.PasteboardType(rawValue: uti)
+                if let data = item.data(forType: pbType), !data.isEmpty {
+                    dict[uti] = data.count
+                }
+            }
+            return dict
+        }()
+
+        let chosenPDFType: String? = {
+            guard hasPDF else { return nil }
+            // Priority order: com.adobe.pdf > public.pdf
+            for uti in ["com.adobe.pdf", "public.pdf"] {
+                if pdfTypes.contains(uti) { return uti }
+            }
+            return nil
+        }()
+
+        let pdfWithinSessionCap: Bool = {
+            guard let chosen = chosenPDFType,
+                  let byteCount = pdfByteCountByType[chosen] else { return false }
+            return byteCount <= PDFCaptureLimits.maxSessionPDFBytes
+        }()
+
+        // First PDF type in pasteboard order
+        let firstPDFTypeOrder: [String] = firstItemTypeOrder.filter { knownPDFUTIs.contains($0) }
 
         let rtfByteCount: Int? = {
             guard hasRTF, let item = firstItem else { return nil }
@@ -285,6 +349,11 @@ enum PasteboardDiagnostics {
             hasHTML: hasHTML,
             hasImage: hasImage,
             hasPDF: hasPDF,
+            pdfTypes: pdfTypes,
+            pdfByteCountByType: pdfByteCountByType,
+            chosenPDFType: chosenPDFType,
+            pdfWithinSessionCap: pdfWithinSessionCap,
+            firstPDFTypeOrder: firstPDFTypeOrder,
             imageTypes: imageTypes,
             imageByteCountByType: imageByteCountByType,
             chosenImageType: chosenImageType,

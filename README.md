@@ -2,7 +2,7 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha 0.3.0 (Phase 14). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
+**Current app status:** Alpha 0.4.0 (Phase 15). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
 
 **Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
@@ -39,7 +39,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 13)
+## Current Scope (Phase 15)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Plain text, URL, file-reference, rich text, HTML, and image clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -91,7 +91,14 @@ Saved history is an explicit, opt-in feature. Clipboard items are NOT automatica
 - Items only reach disk when you explicitly save them from the Quick Switcher (star icon or Cmd+S).
 - The current session remains memory-only and clears on quit.
 - Saved items survive quit/relaunch.
-- Saved history supports text, URLs, file references, rich text, and HTML in this version (no images or PDFs).
+- Saved history supports text, URLs, file references, rich text, HTML, images, and PDFs
+- Saved image/PDF blobs stored as files outside SwiftData (SwiftData stores metadata only)
+- Saved history has a storage dashboard in Preferences showing counts by kind, size breakdown, and warnings
+- Blob integrity audit detects missing and orphan blob files
+- Orphan blob cleanup with user confirmation
+- Storage diagnostic report (copyable from Preferences)
+- Storage warnings at 250 MB (warning) and 1 GB (critical) — advisory only
+- No secure deletion claim, no automatic deletion of user data
 - Duplicate content is not saved twice — same text is de-duplicated by content hash.
 - Saved items can be searched, deleted, or bulk-cleared from the Saved History window.
 - The Saved History window footer shows item count and disk usage (e.g. "3 saved items - 4.0 KB on disk").
@@ -148,8 +155,8 @@ Clear All Data does not delete app files, README, ARCHITECTURE.md, or the SwiftD
 
 ## Not Implemented Yet (Deferred)
 
-- PDF / arbitrary blob capture
-- GIF, HEIC, BMP image format support
+- Arbitrary blob / unknown UTI capture
+- HEIC, GIF, BMP image format support
 - OCR or image analysis
 - Full image viewer
 - EXIF metadata extraction
@@ -364,6 +371,11 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 11: Signed alpha distribution hardening — version/build-number management (version-info.sh, CFBundleVersion auto-set from git commit count), release manifest generation (manifest.example.json), signing script post-sign audit (get-task-allow, network entitlements, hardened runtime, signature authority, secure timestamp checks), DMG script hardening (SHA-256 checksum, build-number versioned filename, signed app detection warning), notarization script result checking with log instructions, staple-and-verify trap cleanup and pass/fail summary, end-to-end create-signed-release.sh with credential gating (ALLOW_UNNOTARIZED_ALPHA), verify-release.sh --app/--dmg support with strict mode, DMG verification with trap-mounted app checks, signed alpha QA template (22 test sections), uninstall/reset docs, updated Release/README with credential setup guide, updated ARCHITECTURE.md and TESTING.md
 - [x] Phase 11A: Alpha QA execution and release preparation — QA results documented in `QA/Results-Phase-11A-Alpha-0.1.0.md` (20/22 sections PASS, 0 FAIL, signing/notarization BLOCKED), alpha tester instructions in `Release/Alpha-0.1.0-Tester-Instructions.md`, alpha release notes in `Release/Alpha-0.1.0-Release-Notes.md`, no P0/P1 release-blocking bugs found, P2 issues documented, signing/notarization confirmed BLOCKED pending Apple Developer credentials, local release rehearsal passes, README/Release README/ARCHITECTURE/TESTING updated for Phase 11A
 - [x] Phase 12: Image/PDF/blob capture design proposal — comprehensive design document (`Docs/Phase-12-Image-PDF-Blob-Design.md`), design review checklist (`Docs/Phase-12-Design-Review-Checklist.md`), updated ARCHITECTURE.md, README.md, and TESTING.md. **Design-only — no runtime implementation.** Recommends file-based blob storage + SwiftData metadata (Option B), images first (Phase 13), PDFs second (Phase 14), arbitrary blobs deferred. No OCR, no image analysis, explicit save only, 10 MB session / 25 MB saved caps.
+- [x] Phase 13: Image capture — TIFF, PNG, JPEG pasteboard types. Image session entries memory-only. Thumbnail generation (256px max). Image pasteback with original UTI + TIFF fallback. Explicit-save image persistence via blob files + SwiftData metadata. Blob storage under Application Support/Blobs/. 10 MB session / 25 MB saved caps.
+- [x] Phase 13A: Image QA hardening — enhanced diagnostics (image fields in PasteboardDiagnostics), blob edge-case tests, pasteback hardening tests, regression. 47 new tests (588 total).
+- [x] Phase 14: PDF capture — com.adobe.pdf and public.pdf pasteboard types. PDFKit thumbnail/page count. Memory-only session PDFs. Blob storage shared with images. 25 MB session/saved caps. Copy/paste-back with com.adobe.pdf + [PDF] fallback.
+- [x] Phase 14A: PDF QA hardening — enhanced diagnostics (pdfTypes, pdfByteCountByType, chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder), blob edge-case tests, pasteback hardening, privacy verification, storage inspector PDF inclusion. 60 new tests (700 total).
+- [x] Phase 15: Storage management and blob maintenance — storage dashboard in Preferences, StorageBreakdownSnapshot with counts by kind and size breakdown, BlobIntegrityAuditor for missing/orphan detection, orphan blob cleanup with user confirmation, missing blob handling in Saved History, storage diagnostic report, warning thresholds (250 MB/1 GB), Saved History footer blob info. 52 new tests (752 total). No new capture formats.
 
 ## Shortcut Customization
 
@@ -437,8 +449,8 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 
 ### Current limitations
 
-- Image capture supports TIFF, PNG, and JPEG only (no PDF, GIF, HEIC, BMP, or arbitrary blobs)
-- No PDF capture
+- Image capture supports TIFF, PNG, and JPEG only (no GIF, HEIC, BMP, or arbitrary blobs)
+- PDF capture supports com.adobe.pdf and public.pdf only
 - No OCR or image analysis
 - No file contents reading
 - No webpage metadata fetching (URLs are not fetched — no network requests)
@@ -455,6 +467,11 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 - Actual notarization requires Apple Developer credentials — BLOCKED as of Phase 11A
 - Signed Gatekeeper verification is BLOCKED pending credentials
 - Second Mac / clean user QA is BLOCKED pending additional hardware
+- PDF capture supports com.adobe.pdf and public.pdf only — no arbitrary blob or unknown UTI capture
+- No PDF text extraction, OCR, or content indexing
+- No PDF viewer, page navigation, or embedded resource extraction
+- Finder PDF file copies remain file references, not PDF blobs
+- PDF pasteback is target-app dependent
 
 ### Alpha Tester Resources
 

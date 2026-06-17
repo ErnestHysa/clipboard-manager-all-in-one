@@ -19,6 +19,7 @@ struct PreferencesView: View {
                 captureSection
                 pasteSection
                 savedHistorySection
+                storageSection
                 privacySection
             }
             .padding(24)
@@ -216,8 +217,6 @@ struct PreferencesView: View {
     private var savedHistorySection: some View {
         sectionContainer(title: "Saved History") {
             row(label: "Saved items", value: viewModel.savedCountLabel)
-            row(label: "Metadata store", value: viewModel.savedStorageLabel)
-            row(label: "Saved blobs", value: viewModel.blobStorageLabel)
             row(label: "Total on disk", value: viewModel.totalStorageLabel)
             Label(viewModel.savedHistoryThresholdLabel, systemImage: "exclamationmark.bubble")
                 .font(.caption)
@@ -240,8 +239,126 @@ struct PreferencesView: View {
             }
             .disabled(!viewModel.savedHistoryAvailable)
 
-            Button("Reveal Storage in Finder") { revealStorageInFinder() }
+            Button("Reveal Storage in Finder") { viewModel.revealStorage() }
                 .disabled(!viewModel.savedHistoryAvailable)
+        }
+    }
+
+    // MARK: - Storage Dashboard (Phase 15)
+
+    private var storageSection: some View {
+        sectionContainer(title: "Storage") {
+            if !viewModel.savedHistoryAvailable {
+                Text("Storage dashboard is unavailable \u{2014} Saved History is not available.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                // Summary
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Saved Items")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(viewModel.storageTextLikeCount)")
+                                .font(.title2.monospacedDigit())
+                            Text("Text/URL/RTF/HTML")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(viewModel.storageImageCount)")
+                                .font(.title2.monospacedDigit())
+                            Text("Images")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(viewModel.storagePDFCount)")
+                                .font(.title2.monospacedDigit())
+                            Text("PDFs")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+
+                Divider()
+
+                // Size breakdown
+                VStack(alignment: .leading, spacing: 4) {
+                    row(label: "Metadata store", value: viewModel.storageSwiftDataSize)
+                    row(label: "Image blobs", value: viewModel.storageImageBlobSize)
+                    row(label: "PDF blobs", value: viewModel.storagePDFBlobSize)
+                    if viewModel.storageImageCount > 0 || viewModel.storagePDFCount > 0 {
+                        row(label: "Thumbnails", value: viewModel.storageThumbnailSize)
+                    }
+                    if viewModel.hasOrphanBlobs {
+                        row(label: "Orphan blobs", value: viewModel.storageOrphanBlobBytes)
+                    }
+                    Divider()
+                    row(label: "Total on disk", value: viewModel.totalStorageLabel)
+                        .fontWeight(.semibold)
+                }
+
+                // Warnings
+                if let critical = viewModel.storageCriticalMessage {
+                    Label(critical, systemImage: "exclamationmark.octagon.fill")
+                        .foregroundStyle(.red)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let warning = viewModel.storageWarningMessage {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let orphanWarning = viewModel.storageOrphanWarningMessage {
+                    Label(orphanWarning, systemImage: "doc.badge.gearshape")
+                        .foregroundStyle(.orange)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let missingWarning = viewModel.storageMissingWarningMessage {
+                    Label(missingWarning, systemImage: "doc.badge.exclamationmark")
+                        .foregroundStyle(.orange)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Divider()
+
+                // Action buttons
+                HStack(spacing: 8) {
+                    Button("Refresh Storage") { viewModel.refreshStorage() }
+                }
+                HStack(spacing: 8) {
+                    Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
+                    Button("Reveal Storage in Finder") { viewModel.revealStorage() }
+                }
+                HStack(spacing: 8) {
+                    Button("Copy Diagnostic Report") { viewModel.copyDiagnosticReport() }
+                }
+                if viewModel.hasOrphanBlobs {
+                    Button("Clean Up Orphan Blobs\u{2026}") {
+                        viewModel.cleanUpOrphanBlobs()
+                    }
+                }
+                if viewModel.hasMissingBlobs {
+                    Button("Open Saved History to Review\u{2026}") {
+                        viewModel.openSavedHistory()
+                    }
+                }
+
+                Divider()
+
+                Button("Clear Saved History\u{2026}", role: .destructive) {
+                    viewModel.clearSavedHistory()
+                }
+                Button("Clear All Data\u{2026}", role: .destructive) {
+                    viewModel.clearAllData()
+                }
+            }
         }
     }
 
@@ -306,11 +423,5 @@ struct PreferencesView: View {
 
     private var axStatusIcon: String {
         viewModel.axTrusted ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
-    }
-
-    private func revealStorageInFinder() {
-        let url = URL(fileURLWithPath: viewModel.savedHistoryStorePath)
-            .deletingLastPathComponent()
-        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }

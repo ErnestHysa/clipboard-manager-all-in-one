@@ -55,6 +55,24 @@ final class SettingsManager {
         set { defaults.set(newValue, forKey: Keys.savedHistoryWarningItemCount) }
     }
 
+    /// Phase 15: Blob storage warning threshold in bytes (default 250 MB).
+    var savedBlobWarningBytes: Int64 {
+        get {
+            let stored = defaults.integer(forKey: Keys.savedBlobWarningBytes)
+            return stored == 0 ? 262_144_000 : Int64(stored)
+        }
+        set { defaults.set(Int(newValue), forKey: Keys.savedBlobWarningBytes) }
+    }
+
+    /// Phase 15: Blob storage critical threshold in bytes (default 1 GB).
+    var savedBlobCriticalBytes: Int64 {
+        get {
+            let stored = defaults.integer(forKey: Keys.savedBlobCriticalBytes)
+            return stored == 0 ? 1_073_741_824 : Int64(stored)
+        }
+        set { defaults.set(Int(newValue), forKey: Keys.savedBlobCriticalBytes) }
+    }
+
     /// Returns true when the saved-history item count meets or exceeds the
     /// warning threshold. Advisory only — no pruning or hard cap.
     func shouldWarnForSavedHistoryCount(_ count: Int) -> Bool {
@@ -155,6 +173,8 @@ final class SettingsManager {
             Keys.savedHistoryWarningItemCount,
             Keys.launchAtLoginDesired,
             Keys.globalShortcut,
+            Keys.savedBlobWarningBytes,
+            Keys.savedBlobCriticalBytes,
         ] {
             defaults.removeObject(forKey: key)
         }
@@ -168,5 +188,7 @@ final class SettingsManager {
         static let savedHistoryWarningItemCount = "savedHistoryWarningItemCount"
         static let launchAtLoginDesired = "launchAtLoginDesired"
         static let globalShortcut = "globalShortcut"
+        static let savedBlobWarningBytes = "savedBlobWarningBytes"
+        static let savedBlobCriticalBytes = "savedBlobCriticalBytes"
     }
 }
