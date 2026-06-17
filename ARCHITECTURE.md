@@ -12,6 +12,112 @@
 
 ---
 
+## 0. Implemented through Phase 15A
+
+The sections below describe the full V1 vision. This section records what is
+**actually built and tested right now**. Where aspirational V1 content below
+contradicts this checklist, this section is authoritative.
+
+**Phase 15A completed — Storage QA Hardening:**
+- [x] Path safety hardening: symlink traversal protection in BlobIntegrityAuditor.audit(),
+  StorageInspector.directorySize(), and BlobStorageManager.totalBlobBytes()
+- [x] All three enumerator loops skip symlink directories and filter out files resolving
+  outside the base directory
+- [x] 50 new Phase 15A tests (802 total) covering path safety, blob integrity,
+  storage dashboard accuracy, warning thresholds, Clear Saved History/Clear All Data,
+  diagnostic report privacy, and regression
+- [x] Manual QA results template created at QA/Results-Phase-15A-Storage-QA.md
+- [x] Storage QA release notes at Release/Alpha-0.4.0-Storage-QA-Notes.md
+- [x] TESTING.md updated with Phase 15A QA workflow
+- [x] No new capture types or formats added
+
+**P0/P1 bugs found and fixed in Phase 15A:**
+- None in code audit. Phase 15 code was well-structured. Path safety hardening
+  was preventative (symlink traversal protection added to all three enumerator
+  call sites before any exploit existed).
+
+**P2 issues deferred:**
+- Visual polish on storage dashboard
+- Richer storage charts and trends
+- Scheduled/automatic orphan cleanup
+- Per-kind deletion filters
+- Finder pasteback limitations (documented)
+- Thumbnail visual polish
+
+---
+
+## Phase 15A Implemented — Storage Management QA Hardening
+
+**Status:** IMPLEMENTED.
+
+Phase 15A validates and hardens real-world storage behavior for saved text,
+URLs, file references, rich text, HTML, images, and PDFs. No new capture
+types or formats were added.
+
+**What was implemented:**
+- Symlink traversal protection in BlobIntegrityAuditor.audit():
+  skips symbolic-link directories (`enumerator.skipDescendants()`)
+  and filters out files resolving outside the blob directory root.
+- Same protection applied to StorageInspector.directorySize() and
+  BlobStorageManager.totalBlobBytes() for defense-in-depth.
+- Comprehensive path safety tests: isUnsafePath checks (../, absolute,
+  empty, slash-containing paths), symlink outside Blobs not followed,
+  symlink file outside not deleted by cleanup, directorySize skips
+  external symlink targets.
+- Blob integrity tests: empty audit, missing directory, referenced blob
+  detection, missing blob detection, orphan detection, invalid path
+  detection (not in referenced set), cleanup deletes orphans, cleanup
+  never deletes referenced blobs, cleanup handles missing directory,
+  cleanup reports failures, cleanup rejects unsafe paths, summary output.
+- Storage dashboard tests: counts by kind, blob sizes, missing/orphan
+  counts, orphan byte tracking.
+- Storage warning threshold tests: normal/warning/critical levels,
+  orphan/missing warnings, SettingsManager defaults (250MB/1GB),
+  reset behavior, advisory-only verification.
+- Diagnostic report tests: metadata inclusion, privacy notes, sensitive
+  claims rejection, missing/orphan count reporting, raw clipboard
+  content exclusion.
+- Clear All Data tests: paste mode reset, exclusions reset, shortcut
+  reset, storage thresholds reset, onboarding reset, pause state reset.
+- Regression tests: text/URL/file-reference save/delete.
+- Manual QA results template: QA/Results-Phase-15A-Storage-QA.md
+  with 16 test sections covering saved kind matrix, dashboard accuracy,
+  blob storage size, missing blob behavior, orphan cleanup, path safety,
+  warning thresholds, Clear Saved History, Clear All Data, diagnostic
+  report privacy, and regression.
+- TESTING.md updated with Phase 15A QA workflow.
+- Release notes: Release/Alpha-0.4.0-Storage-QA-Notes.md.
+
+**Files created:**
+- `Tests/.../Phase15ATests.swift` — 50 tests.
+- `QA/Results-Phase-15A-Storage-QA.md` — Manual QA results template.
+- `Release/Alpha-0.4.0-Storage-QA-Notes.md` — Release notes.
+
+**Files modified:**
+- `BlobIntegrityAuditor.swift` — Symlink traversal protection in audit().
+- `StorageInspector.swift` — Symlink traversal protection in directorySize().
+- `BlobStorageManager.swift` — Symlink traversal protection in totalBlobBytes().
+- `TESTING.md` — Phase 15A QA workflow, updated test count.
+- `ARCHITECTURE.md` — Phase 15A completion documentation.
+- `README.md` — Updated app status to Phase 15A, storage management clarifications.
+
+**Privacy guarantees preserved:**
+- No new capture types or formats.
+- No OCR, no image analysis, no PDF text extraction.
+- No file contents inspected during audit or enumeration.
+- No image/PDF data dumped in diagnostic report.
+- No network activity.
+- Explicit-save model unchanged (no auto-persist).
+- No secure deletion claim.
+- Storage warnings are advisory only — no automatic deletion.
+- Orphan cleanup deletes only unreferenced files inside Blobs/ directory.
+- Path traversal rejected during audit and cleanup.
+- Symlink-directory descent prevented in all enumeration loops.
+
+**Next recommended phase:** Phase 16 — Polish and release preparation.
+
+---
+
 ## 0. Implemented through Phase 15
 
 The sections below describe the full V1 vision. This section records what is
@@ -185,7 +291,7 @@ contradicts this checklist, this section is authoritative.
 - **No P0/P1 release-blocking bugs found.** P2 issues deferred to later phases.
 
 **Next recommended phase:**
-- **Phase 15A: Storage QA** — manual QA verification of storage dashboard, orphan cleanup, missing blob handling, and regression before proceeding to Phase 16 (Polish).
+- **Phase 16: Polish** — visual polish, release preparation, final QA before external alpha.
 
 ---
 
@@ -258,8 +364,7 @@ warnings. No new capture types or formats were added.
 - Scheduled/automatic orphan cleanup.
 - Storage quotas or hard caps.
 
-**Next recommended phase:** Phase 15A — Storage QA (manual verification of storage
-workflows before proceeding to Phase 16: Polish).
+**Next recommended phase:** Phase 16 — Polish and release preparation.
 
 ---
 

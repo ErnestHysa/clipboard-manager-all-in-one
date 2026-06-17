@@ -2,7 +2,7 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha 0.4.0 (Phase 15). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
+**Current app status:** Alpha 0.4.0 (Phase 15A). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented and QA-hardened. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
 
 **Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
@@ -39,7 +39,7 @@ swift build
 .build/debug/ClipboardManagerAllInOne
 ```
 
-## Current Scope (Phase 15)
+## Current Scope (Phase 15A)
 
 - Menu bar clipboard manager (LSUIElement, no Dock icon)
 - Plain text, URL, file-reference, rich text, HTML, and image clipboard capture via `NSPasteboard.general.changeCount` polling
@@ -96,8 +96,10 @@ Saved history is an explicit, opt-in feature. Clipboard items are NOT automatica
 - Saved history has a storage dashboard in Preferences showing counts by kind, size breakdown, and warnings
 - Blob integrity audit detects missing and orphan blob files
 - Orphan blob cleanup with user confirmation
-- Storage diagnostic report (copyable from Preferences)
-- Storage warnings at 250 MB (warning) and 1 GB (critical) — advisory only
+- Path safety: symlink traversal protection in all Blobs/ enumeration loops
+- Storage diagnostic report (copyable from Preferences) includes counts, sizes, integrity, and privacy notes
+- Diagnostic report does not include raw clipboard contents, image/PDF data, or base64
+- Storage warnings at 250 MB (warning) and 1 GB (critical) — advisory only, no automatic deletion
 - No secure deletion claim, no automatic deletion of user data
 - Duplicate content is not saved twice — same text is de-duplicated by content hash.
 - Saved items can be searched, deleted, or bulk-cleared from the Saved History window.
@@ -376,6 +378,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 14: PDF capture — com.adobe.pdf and public.pdf pasteboard types. PDFKit thumbnail/page count. Memory-only session PDFs. Blob storage shared with images. 25 MB session/saved caps. Copy/paste-back with com.adobe.pdf + [PDF] fallback.
 - [x] Phase 14A: PDF QA hardening — enhanced diagnostics (pdfTypes, pdfByteCountByType, chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder), blob edge-case tests, pasteback hardening, privacy verification, storage inspector PDF inclusion. 60 new tests (700 total).
 - [x] Phase 15: Storage management and blob maintenance — storage dashboard in Preferences, StorageBreakdownSnapshot with counts by kind and size breakdown, BlobIntegrityAuditor for missing/orphan detection, orphan blob cleanup with user confirmation, missing blob handling in Saved History, storage diagnostic report, warning thresholds (250 MB/1 GB), Saved History footer blob info. 52 new tests (752 total). No new capture formats.
+- [x] Phase 15A: Storage management QA hardening — path safety hardening (symlink traversal protection in all enumeration loops), comprehensive tests (blob integrity, path safety, warning thresholds, Clear Saved History/Clear All Data, diagnostic report privacy, storage dashboard, regression), manual QA template. 50 new tests (802 total). No new capture formats.
 
 ## Shortcut Customization
 

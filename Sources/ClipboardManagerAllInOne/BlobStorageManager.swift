@@ -209,6 +209,7 @@ enum BlobStorageManager {
 
     /// Calculate the total size of the blobs directory in bytes.
     /// Returns 0 if the directory does not exist or is empty.
+    /// Skips symbolic-link directories and files that resolve outside Blobs/.
     static func totalBlobBytes() -> Int64 {
         let fm = FileManager.default
         guard fm.fileExists(atPath: blobsDirectoryURL.path) else { return 0 }
@@ -216,10 +217,24 @@ enum BlobStorageManager {
         var total: Int64 = 0
         if let enumerator = fm.enumerator(
             at: blobsDirectoryURL,
-            includingPropertiesForKeys: [.fileSizeKey],
+            includingPropertiesForKeys: [.fileSizeKey, .isSymbolicLinkKey, .isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) {
             for case let fileURL as URL in enumerator {
+                // Skip symbolic-link directories so the enumerator does not
+                // descend outside the blob storage root.
+                if let values = try? fileURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                   values.isSymbolicLink == true,
+                   values.isDirectory == true {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                // Resolve symlinks and verify the resolved path stays inside
+                // the blobs directory. Skip any file that resolves outside.
+                let resolvedURL = fileURL.resolvingSymlinksInPath()
+                guard resolvedURL.path.hasPrefix(blobsDirectoryURL.path) else {
+                    continue
+                }
                 if let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
                    let size = values.fileSize {
                     total += Int64(size)

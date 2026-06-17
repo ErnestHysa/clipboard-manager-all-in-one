@@ -95,15 +95,31 @@ enum BlobIntegrityAuditor {
         }
 
         // Enumerate all files in the Blobs/ directory.
+        // Safety: skip symbolic links that point outside Blobs/, and skip
+        // symbolic-link directories that would cause the enumerator to
+        // descend outside the storage root.
         var allBlobFiles: [String] = []
         if fm.fileExists(atPath: blobsDirectoryURL.path) {
             if let enumerator = fm.enumerator(
                 at: blobsDirectoryURL,
-                includingPropertiesForKeys: [.fileSizeKey],
+                includingPropertiesForKeys: [.fileSizeKey, .isSymbolicLinkKey, .isDirectoryKey],
                 options: [.skipsHiddenFiles]
             ) {
                 for case let fileURL as URL in enumerator {
-                    // Only descend one level — no subdirectories.
+                    // Skip symbolic-link directories so the enumerator does not
+                    // descend outside the blob storage root.
+                    if let values = try? fileURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                       values.isSymbolicLink == true,
+                       values.isDirectory == true {
+                        enumerator.skipDescendants()
+                        continue
+                    }
+                    // Resolve symlinks and verify the resolved path stays inside
+                    // the blobs directory. Skip any file that resolves outside.
+                    let resolvedURL = fileURL.resolvingSymlinksInPath()
+                    guard resolvedURL.path.hasPrefix(blobsDirectoryURL.path) else {
+                        continue
+                    }
                     let relative = fileURL.lastPathComponent
                     guard !relative.isEmpty else { continue }
                     allBlobFiles.append(relative)

@@ -7,7 +7,7 @@ Run unit tests:
 swift test
 ```
 
-Current test suites (488+ tests):
+Current test suites (802+ tests):
 - `DeduplicationEngineTests` — duplicate detection via content hash
 - `SearchServiceTests` — filtering, case-insensitivity, empty/whitespace/newline queries
 - `ClipboardPreviewTests` — truncation, whitespace, multiline, empty placeholder
@@ -683,6 +683,122 @@ If second-Mac QA is not available, record as **BLOCKED** in the QA results.
 - [ ] Automatic Paste still works / falls back
 - [ ] Clear All Data resets everything
 - [ ] 752 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
+---
+
+## Phase 15A QA Workflow — Storage Management QA Hardening
+
+> **Phase 15A** validates and hardens real-world storage behavior for saved text,
+> URLs, file references, rich text, HTML, images, and PDFs. No new capture types
+> or formats.
+
+### QA Results
+
+- **QA Results:** [QA/Results-Phase-15A-Storage-QA.md](QA/Results-Phase-15A-Storage-QA.md)
+
+### Saved Kind Matrix (Manual QA)
+
+| Kind | Save | Counts in Dashboard | Delete | Copy | Paste |
+|------|------|--------------------|--------|------|-------|
+| Plain text | [ ] | [ ] | [ ] | [ ] | [ ] |
+| URL | [ ] | [ ] | [ ] | [ ] | [ ] |
+| File reference | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Rich text | [ ] | [ ] | [ ] | [ ] | [ ] |
+| HTML | [ ] | [ ] | [ ] | [ ] | [ ] |
+| Image | [ ] | [ ] | [ ] | [ ] | [ ] |
+| PDF | [ ] | [ ] | [ ] | [ ] | [ ] |
+
+### Missing Blob Test (Manual QA)
+
+1. Save an image and a PDF
+2. Quit app
+3. Manually delete one saved blob file from `~/Library/Application Support/com.local.clipboard-manager-all-in-one/Blobs/`
+4. Relaunch app
+5. Open Saved History — confirm missing item shows `Missing file` state
+6. Confirm Copy/Paste does not crash and buttons are disabled
+7. Confirm Delete still removes metadata
+8. Confirm storage dashboard reports missing blob count
+9. Confirm diagnostic report mentions missing blob count
+
+### Orphan Cleanup Test (Manual QA)
+
+1. Save image/PDF items
+2. Create a fake file inside `Blobs/` (e.g. `touch ~/Library/Application\ Support/.../Blobs/fake.bin`)
+3. Open Preferences → Storage
+4. Confirm orphan count appears with warning
+5. Run Clean Up Orphan Blobs with confirmation
+6. Confirm fake file is deleted, referenced blobs remain
+7. Confirm saved image/PDF entries still paste
+8. Confirm dashboard updates
+
+### Path Safety Test (Manual QA)
+
+- [ ] Relative path with `../` is rejected in audit
+- [ ] Absolute path is rejected in audit
+- [ ] Symlink inside Blobs/ pointing outside is not followed during audit
+- [ ] Cleanup does not delete files outside Application Support
+- [ ] Invalid saved blob path is reported in audit, not followed
+- [ ] Missing invalid path does not crash
+
+### Clear Saved History Test (Manual QA)
+
+1. Save text, URL, rich text, HTML, image, PDF
+2. Confirm dashboard shows all kinds
+3. Clear Saved History
+4. Confirm saved records removed
+5. Confirm image/PDF blobs removed best-effort
+6. Confirm orphan/missing counts update
+7. Confirm current session behavior remains correct
+8. Confirm onboarding/settings NOT reset by Clear Saved History
+
+### Clear All Data Test (Manual QA)
+
+1. Save multiple types
+2. Add exclusion, change shortcut, enable Automatic Paste if possible
+3. Add an orphan blob
+4. Run Clear All Data
+5. Confirm: saved records cleared, Blobs directory deleted best-effort, session cleared,
+   saved markers reset, onboarding reset, exclusions cleared, paste mode reset to Copy Only,
+   shortcut reset to default, storage dashboard reset, capture stops until onboarding acknowledged
+
+### Diagnostic Report Privacy Test (Manual QA)
+
+- [ ] Generated date included
+- [ ] Storage paths included
+- [ ] Item counts and kind breakdown included
+- [ ] Missing/orphan blob counts included
+- [ ] Warning level included
+- [ ] Privacy notes included
+- [ ] No raw clipboard text contents
+- [ ] No image/PDF data or base64
+- [ ] No OCR/text extraction mentions
+- [ ] No secure deletion claim (disclaimer "No secure deletion is guaranteed" is acceptable)
+
+### Storage Warning Threshold Test (Manual QA)
+
+- [ ] Normal below 250 MB
+- [ ] Warning at or above 250 MB
+- [ ] Critical at or above 1 GB
+- [ ] Warnings are advisory only — no automatic deletion
+- [ ] Preferences shows readable warning
+- [ ] Saved History footer not too noisy
+
+### Regression Checklist (Phase 15A)
+
+- [ ] Text save/delete
+- [ ] URL save/delete
+- [ ] File reference save/delete
+- [ ] Rich text/HTML save/delete
+- [ ] Image save/delete
+- [ ] PDF save/delete
+- [ ] Shortcut customization
+- [ ] Accessibility diagnostics
+- [ ] Star click save
+- [ ] Copy Only
+- [ ] Automatic Paste fallback
 - [ ] Build succeeds
 - [ ] Release verification passes
 - [ ] Local QA install succeeds

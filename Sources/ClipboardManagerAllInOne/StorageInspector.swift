@@ -103,6 +103,8 @@ enum StorageInspector {
     }
 
     /// Return the total size of a directory tree in bytes, or 0 if missing.
+    /// Skips symbolic-link directories and files that resolve outside the
+    /// base directory.
     static func directorySize(at url: URL) -> Int64 {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return 0 }
@@ -110,10 +112,24 @@ enum StorageInspector {
         var total: Int64 = 0
         if let enumerator = fm.enumerator(
             at: url,
-            includingPropertiesForKeys: [.fileSizeKey],
+            includingPropertiesForKeys: [.fileSizeKey, .isSymbolicLinkKey, .isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) {
             for case let fileURL as URL in enumerator {
+                // Skip symbolic-link directories so the enumerator does not
+                // descend outside the base directory.
+                if let values = try? fileURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                   values.isSymbolicLink == true,
+                   values.isDirectory == true {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                // Resolve symlinks and verify the resolved path stays inside
+                // the base directory. Skip any file that resolves outside.
+                let resolvedURL = fileURL.resolvingSymlinksInPath()
+                guard resolvedURL.path.hasPrefix(url.path) else {
+                    continue
+                }
                 if let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
                    let size = values.fileSize {
                     total += Int64(size)
