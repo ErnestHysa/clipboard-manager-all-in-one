@@ -75,6 +75,7 @@ final class AppCoordinator {
             .receive(on: RunLoop.main)
             .sink { [weak self] count in
                 self?.menuBarController?.updateSavedCount(count)
+                self?.updateMenuBarStorageStatus()
             }
     }
 
@@ -144,6 +145,9 @@ final class AppCoordinator {
         controller.onOpenPreferences = { [weak self] in
             self?.showPreferences()
         }
+        controller.onOpenStorageDiagnostics = { [weak self] in
+            self?.showPreferences()
+        }
         controller.onQuit = {
             NSApp.terminate(nil)
         }
@@ -151,6 +155,7 @@ final class AppCoordinator {
         controller.updateSavedCount(savedStore.savedCount)
         controller.updateSavedAvailability(savedStore.isAvailable)
         controller.refreshPasteModeMenu()
+        updateMenuBarStorageStatus()
         self.menuBarController = controller
     }
 
@@ -478,25 +483,28 @@ final class AppCoordinator {
             return "Saved History is unavailable"
         }
 
+        let result: String
         if entry.savedEntryID != nil {
             // Unsave
             do {
                 try savedStore.deleteByContentHash(entry.contentHash)
                 sessionStore.markUnsaved(contentHash: entry.contentHash)
-                return "Removed from Saved"
+                result = "Removed from Saved"
             } catch {
-                return "Could not remove from Saved"
+                result = "Could not remove from Saved"
             }
         } else {
             // Save
             do {
                 let saved = try savedStore.save(entry)
                 sessionStore.markSaved(contentHash: entry.contentHash, savedEntryID: saved.id)
-                return "Saved"
+                result = "Saved"
             } catch {
-                return "Could not save"
+                result = "Could not save"
             }
         }
+        updateMenuBarStorageStatus()
+        return result
     }
 
     /// Remove the persistent saved record for a session entry, if one exists.
@@ -513,6 +521,7 @@ final class AppCoordinator {
         do {
             try savedStore.deleteByContentHash(entry.contentHash)
             sessionStore.markUnsaved(contentHash: entry.contentHash)
+            updateMenuBarStorageStatus()
             return "Removed from Saved"
         } catch {
             return "Could not remove from Saved"
@@ -559,6 +568,7 @@ final class AppCoordinator {
             do {
                 try savedStore.clearAll()
                 sessionStore.clearAllSavedMarkers()
+                updateMenuBarStorageStatus()
             } catch {
                 #if DEBUG
                 print("[AppCoordinator] Failed to clear saved history: \(error)")
@@ -567,7 +577,17 @@ final class AppCoordinator {
         }
     }
 
-    // MARK: - Capture Handling
+    // MARK: - Menu Bar Storage Status
+
+    /// Update the menu bar storage line with the current blob + store size.
+    private func updateMenuBarStorageStatus() {
+        guard savedStore.isAvailable else {
+            menuBarController?.updateStorageStatus("")
+            return
+        }
+        let status = StorageInspector.currentStatus()
+        menuBarController?.updateStorageStatus(status.formattedTotalStorageSize)
+    }
 
     private func handleCapture(_ entry: ClipboardEntry) {
         sessionStore.add(entry)
@@ -618,6 +638,7 @@ final class AppCoordinator {
             #endif
             // Refresh storage dashboard after cleanup.
             preferencesController?.refreshStorageDashboard()
+            updateMenuBarStorageStatus()
         }
     }
 
@@ -803,6 +824,7 @@ final class AppCoordinator {
         menuBarController?.refreshPauseLabel()
         menuBarController?.updateSavedCount(savedStore.savedCount)
         menuBarController?.updateSessionCount(0)
+        updateMenuBarStorageStatus()
 
         // Show onboarding again — capture will not start until acknowledged.
         showOnboarding()

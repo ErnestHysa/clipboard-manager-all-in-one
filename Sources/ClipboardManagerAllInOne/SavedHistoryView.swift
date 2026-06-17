@@ -137,7 +137,12 @@ struct SavedHistoryView: View {
                  : "No saved results for '\(searchText)'.")
                 .font(.headline)
             if searchText.isEmpty {
-                Text("Save items from the Quick Switcher with \u{2318}S or the star icon.")
+                Text("Save items from the Clipboard History with the star button or \u{2318}S.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Text("Saved items are stored locally. Try a different search or clear the field to see all.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -173,7 +178,7 @@ struct SavedHistoryView: View {
                 }
                 Spacer()
                 if !entries.isEmpty {
-                    Button("Clear All Saved History\u{2026}", role: .destructive, action: onClearAll)
+                    Button("Clear All\u{2026}", role: .destructive, action: onClearAll)
                 }
                 Button("Close", action: onClose)
                     .buttonStyle(.borderedProminent)

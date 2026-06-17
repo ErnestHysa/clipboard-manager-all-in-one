@@ -2,7 +2,7 @@
 
 Native macOS clipboard history manager. Local-first, no third-party dependencies, no network access, no analytics.
 
-**Current app status:** Alpha 0.4.0 (Phase 15A). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented and QA-hardened. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
+**Current app status:** Alpha 0.4.0 — External Alpha Release Candidate (Phase 16). All capture types (plain text, URL, file reference, rich text, HTML, images, PDFs) are implemented and tested. Storage dashboard, blob integrity audit, orphan cleanup, missing blob handling, and storage diagnostic reports are implemented and QA-hardened. Developer ID signing, notarization, and DMG packaging tooling is hardened and ready for credentialed use. QA results, tester instructions, and release notes are available.
 
 **Signing/notarization status:** BLOCKED — awaiting Apple Developer ID credentials. All credential-gated scripts exit cleanly with setup instructions. Local ad-hoc builds work fully.
 
@@ -379,6 +379,7 @@ If a pasteboard read fails or returns nil (empty clipboard, non-text content, co
 - [x] Phase 14A: PDF QA hardening — enhanced diagnostics (pdfTypes, pdfByteCountByType, chosenPDFType, pdfWithinSessionCap, firstPDFTypeOrder), blob edge-case tests, pasteback hardening, privacy verification, storage inspector PDF inclusion. 60 new tests (700 total).
 - [x] Phase 15: Storage management and blob maintenance — storage dashboard in Preferences, StorageBreakdownSnapshot with counts by kind and size breakdown, BlobIntegrityAuditor for missing/orphan detection, orphan blob cleanup with user confirmation, missing blob handling in Saved History, storage diagnostic report, warning thresholds (250 MB/1 GB), Saved History footer blob info. 52 new tests (752 total). No new capture formats.
 - [x] Phase 15A: Storage management QA hardening — path safety hardening (symlink traversal protection in all enumeration loops), comprehensive tests (blob integrity, path safety, warning thresholds, Clear Saved History/Clear All Data, diagnostic report privacy, storage dashboard, regression), manual QA template. 50 new tests (802 total). No new capture formats.
+- [x] Phase 16: Alpha polish — product surface audit, menu bar restructured (clear groups, storage status line, Storage Diagnostics item), terminology standardized ("Current Session", "Saved History", "Copy Only", "Automatic Paste"), Quick Switcher/Saved History empty states improved, Preferences deduped (removed duplicate buttons), shortcut note improved, onboarding body text shortened and organized, error messages reviewed, empty states verified, tester packet created, release candidate notes created, QA results created, docs updated. No new capture formats.
 
 ## Shortcut Customization
 
@@ -478,6 +479,8 @@ No secure deletion is guaranteed. These are standard macOS file/user-defaults re
 
 ### Alpha Tester Resources
 
-- **QA Results:** [QA/Results-Phase-11A-Alpha-0.1.0.md](QA/Results-Phase-11A-Alpha-0.1.0.md)
-- **Tester Instructions:** [Release/Alpha-0.1.0-Tester-Instructions.md](Release/Alpha-0.1.0-Tester-Instructions.md)
-- **Release Notes:** [Release/Alpha-0.1.0-Release-Notes.md](Release/Alpha-0.1.0-Release-Notes.md)
+- **Tester Packet:** [Release/Alpha-0.4.0-Tester-Packet.md](Release/Alpha-0.4.0-Tester-Packet.md)
+- **Release Candidate Notes:** [Release/Alpha-0.4.0-RC-Notes.md](Release/Alpha-0.4.0-RC-Notes.md)
+- **QA Results:** [QA/Results-Phase-16-Alpha-Polish.md](QA/Results-Phase-16-Alpha-Polish.md)
+- **Tester Instructions (Phase 11A):** [Release/Alpha-0.1.0-Tester-Instructions.md](Release/Alpha-0.1.0-Tester-Instructions.md)
+- **Release Notes (Phase 11A):** [Release/Alpha-0.1.0-Release-Notes.md](Release/Alpha-0.1.0-Release-Notes.md)

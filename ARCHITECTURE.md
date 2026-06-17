@@ -2,7 +2,8 @@
 ## Native macOS Clipboard Manager
 
 **Document status:** Revised source of truth for implementation  
-**Revision reason:** Updated after Phase 11A (alpha QA execution and release preparation)  
+**Revision reason:** Updated after Phase 16 (alpha polish and release candidate)  
+**Last updated:** 2026-06-17  
 **Minimum target:** macOS 15 Sequoia  
 **Primary implementation target:** macOS 15.4+ behavior must be handled explicitly  
 **Language:** Swift 6, SwiftUI for views + AppKit for status item, windows, pasteboard, focus, and events  
@@ -12,13 +13,13 @@
 
 ---
 
-## 0. Implemented through Phase 15A
+## 0. Implemented through Phase 16
 
 The sections below describe the full V1 vision. This section records what is
 **actually built and tested right now**. Where aspirational V1 content below
 contradicts this checklist, this section is authoritative.
 
-**Phase 15A completed — Storage QA Hardening:**
+**Phase 16 completed — Alpha Polish and Release Candidate:**
 - [x] Path safety hardening: symlink traversal protection in BlobIntegrityAuditor.audit(),
   StorageInspector.directorySize(), and BlobStorageManager.totalBlobBytes()
 - [x] All three enumerator loops skip symlink directories and filter out files resolving
@@ -114,7 +115,7 @@ types or formats were added.
 - Path traversal rejected during audit and cleanup.
 - Symlink-directory descent prevented in all enumeration loops.
 
-**Next recommended phase:** Phase 16 — Polish and release preparation.
+**Next recommended phase:** Phase 17 — External Alpha Feedback & Bug Fixes.
 
 ---
 
@@ -364,7 +365,7 @@ warnings. No new capture types or formats were added.
 - Scheduled/automatic orphan cleanup.
 - Storage quotas or hard caps.
 
-**Next recommended phase:** Phase 16 — Polish and release preparation.
+**Next recommended phase:** Phase 17 — External Alpha Feedback & Bug Fixes.
 
 ---
 

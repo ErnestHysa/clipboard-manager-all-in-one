@@ -25,6 +25,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onClearSavedHistory: (() -> Void)?
     var onClearAllData: (() -> Void)?
     var onOpenPreferences: (() -> Void)?
+    var onOpenStorageDiagnostics: (() -> Void)?
     /// Fired when the user clicks "Refresh Accessibility Status" in the
     /// menu. AppCoordinator re-reads live trust and the diagnostic
     /// snapshot, and the menu re-renders on the next open.
@@ -37,6 +38,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     /// Whether SwiftData persistence is available.
     private var savedHistoryAvailable: Bool = true
+    /// Current formatted storage status from the storage inspector.
+    private var storageStatus: String = ""
 
     /// The current shortcut display string. Updated by `updateShortcut(_:)`.
     private var currentShortcutString: String = ShortcutDefinition.defaultQuickSwitcher.displayString
@@ -137,7 +140,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(pauseItem)
 
         // Session count
-        let sessionItem = NSMenuItem(title: "Session: 0 items", action: nil, keyEquivalent: "")
+        let sessionItem = NSMenuItem(title: "Current Session: 0 items", action: nil, keyEquivalent: "")
         sessionItem.isEnabled = false
         sessionItem.tag = MenuItemTags.sessionCount
         menu.addItem(sessionItem)
@@ -147,6 +150,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         savedItem.isEnabled = false
         savedItem.tag = MenuItemTags.savedCount
         menu.addItem(savedItem)
+
+        // Storage status
+        let storageItem = NSMenuItem(title: "Storage: —", action: nil, keyEquivalent: "")
+        storageItem.isEnabled = false
+        storageItem.tag = MenuItemTags.storageStatus
+        storageItem.isHidden = true
+        menu.addItem(storageItem)
 
         // Paste mode toggle
         let pasteModeItem = NSMenuItem(
@@ -255,9 +265,22 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        // Storage Diagnostics…
+        let diagnosticsItem = NSMenuItem(
+            title: "Storage Diagnostics\u{2026}",
+            action: #selector(openStorageDiagnostics),
+            keyEquivalent: ""
+        )
+        diagnosticsItem.target = self
+        diagnosticsItem.isEnabled = true
+        diagnosticsItem.tag = MenuItemTags.storageDiagnostics
+        menu.addItem(diagnosticsItem)
+
+        menu.addItem(.separator())
+
         // Quit
         let quitItem = NSMenuItem(
-            title: "Quit Clipboard Manager All In One",
+            title: "Quit Clipboard Manager",
             action: #selector(quit),
             keyEquivalent: "q"
         )
@@ -286,7 +309,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func updateSessionCount(_ count: Int) {
         guard let menu = statusItem?.menu else { return }
         if let item = menu.item(withTag: MenuItemTags.sessionCount) {
-            item.title = "Session: \(count) item\(count == 1 ? "" : "s")"
+            item.title = "Current Session: \(count) item\(count == 1 ? "" : "s")"
         }
     }
 
@@ -298,10 +321,26 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Update the storage status shown in the menu.
+    func updateStorageStatus(_ status: String) {
+        storageStatus = status
+        guard let menu = statusItem?.menu else { return }
+        if let item = menu.item(withTag: MenuItemTags.storageStatus) {
+            item.title = "Storage: \(status)"
+            if status.isEmpty || !savedHistoryAvailable {
+                item.isHidden = true
+            } else {
+                item.isHidden = false
+            }
+        }
+    }
+
     /// Enable/disable saved history items based on SwiftData availability.
     func updateSavedAvailability(_ available: Bool) {
         savedHistoryAvailable = available
         refreshSavedAvailability()
+        // Re-apply storage status visibility
+        updateStorageStatus(storageStatus)
     }
 
     /// Show or hide the shortcut registration status in the menu.
@@ -445,6 +484,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             clearItem?.title = "Saved History Unavailable"
             clearItem?.isEnabled = false
         }
+
+        // Also update storage diagnostics visibility
+        if let diagItem = menu.item(withTag: MenuItemTags.storageDiagnostics) {
+            diagItem.isEnabled = savedHistoryAvailable
+        }
     }
 
     // MARK: - Actions
@@ -505,6 +549,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func clearAllData() {
         onClearAllData?()
+    }
+
+    @objc private func openStorageDiagnostics() {
+        onOpenStorageDiagnostics?()
     }
 
     @objc private func quit() {
@@ -571,5 +619,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         static let clearAllData = 109
         static let preferences = 110
         static let refreshAccessibility = 111
+        static let storageStatus = 112
+        static let storageDiagnostics = 113
     }
 }

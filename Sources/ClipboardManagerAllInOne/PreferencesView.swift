@@ -58,7 +58,6 @@ struct PreferencesView: View {
 
             Divider()
 
-            Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
             Button("Open Privacy Notice\u{2026}") { viewModel.openPrivacyNotice() }
         }
     }
@@ -90,7 +89,7 @@ struct PreferencesView: View {
             }
 
             // Inline note
-            Text("Default: \u{2318}\u{21E7}V. This may conflict with Paste and Match Style in some apps.")
+            Text("Default: \u{2318}\u{21E7}V. If this conflicts with Paste and Match Style, try \u{2318}\u{2325}V instead.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -332,31 +331,19 @@ struct PreferencesView: View {
                 HStack(spacing: 8) {
                     Button("Refresh Storage") { viewModel.refreshStorage() }
                 }
-                HStack(spacing: 8) {
-                    Button("Open Saved History\u{2026}") { viewModel.openSavedHistory() }
-                    Button("Reveal Storage in Finder") { viewModel.revealStorage() }
-                }
-                HStack(spacing: 8) {
-                    Button("Copy Diagnostic Report") { viewModel.copyDiagnosticReport() }
-                }
+            HStack(spacing: 8) {
+                Button("Copy Diagnostic Report") { viewModel.copyDiagnosticReport() }
+                Button("Reveal Storage in Finder") { viewModel.revealStorage() }
+            }
                 if viewModel.hasOrphanBlobs {
                     Button("Clean Up Orphan Blobs\u{2026}") {
                         viewModel.cleanUpOrphanBlobs()
                     }
                 }
                 if viewModel.hasMissingBlobs {
-                    Button("Open Saved History to Review\u{2026}") {
+                    Button("Review Missing Items\u{2026}") {
                         viewModel.openSavedHistory()
                     }
-                }
-
-                Divider()
-
-                Button("Clear Saved History\u{2026}", role: .destructive) {
-                    viewModel.clearSavedHistory()
-                }
-                Button("Clear All Data\u{2026}", role: .destructive) {
-                    viewModel.clearAllData()
                 }
             }
         }

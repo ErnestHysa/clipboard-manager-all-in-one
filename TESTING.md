@@ -35,6 +35,104 @@ Current test suites (802+ tests):
 
 - `Phase15Tests` (52 tests) — StorageInspector breakdown snapshots, BlobIntegrityAuditor audit and cleanup, isUnsafePath checks, orphan blob deletion, storage warning levels, PreferencesVM dashboard state, save/delete/clear regression for all 7 capture types
 
+---
+
+## Phase 16 Alpha Polish Checklist
+
+> **Phase 16** is an alpha polish phase. No new capture types or features.
+
+### Onboarding Readability
+- [ ] First-launch onboarding text is concise and organized into sections (Privacy / Capture / Paste)
+- [ ] Privacy commitment is clear: local-only, memory-only session, explicit-save only
+- [ ] Supported capture types listed without overwhelming detail
+- [ ] "No networking, analytics, or telemetry" prominently stated
+- [ ] Onboarding can be re-opened from menu bar (Privacy Notice…)
+
+### Menu Clarity
+- [ ] Menu groups are clearly separated by dividers
+- [ ] "Current Session: N items" instead of "Session: N items"
+- [ ] Storage status line visible ("Storage: X MB")
+- [ ] "Storage Diagnostics…" menu item available
+- [ ] "Quit Clipboard Manager" (not verbose "Quit Clipboard Manager All In One")
+- [ ] Accessibility status only shown when relevant (Automatic Paste mode)
+- [ ] Destructive actions (Clear Session, Clear Saved, Clear All Data) grouped together
+
+### Quick Switcher Empty/No-Results
+- [ ] Empty state: "Nothing copied yet. Start copying and your history will appear here."
+- [ ] Search no-results: "No session results for '[query]'." with "Search Saved History…" button
+- [ ] Footer hints clear: copy/paste actions, star to save, ⌘S shortcut
+- [ ] Save/unsave feedback appears briefly in footer
+
+### Saved History Empty/No-Results
+- [ ] Empty state: "No saved items yet. Save items from the Clipboard History with the star button or ⌘S."
+- [ ] Search no-results: "No saved results for '[query]'. Try a different search or clear the field."
+- [ ] Missing blob rows show orange warning icon and "Missing file" label
+- [ ] Copy/Paste disabled for missing blob entries
+
+### Preferences Clarity
+- [ ] No duplicate buttons (Open Saved History, Open Privacy Notice, Clear All Data each appear once)
+- [ ] Section ordering: General, Capture, Paste, Saved History, Storage, Privacy
+- [ ] Shortcut note suggests ⌘⌥V as alternative to ⌘⇧V
+- [ ] Storage dashboard shows counts by kind, size breakdown, warnings
+- [ ] Warnings use consistent terminology
+
+### Storage Dashboard Clarity
+- [ ] Counts broken down: Text/URL/RTF/HTML, Images, PDFs
+- [ ] Size breakdown: metadata store, image blobs, PDF blobs, thumbnails
+- [ ] Warning messages consistent (threshold, orphans, missing)
+- [ ] Diagnostic report copyable with privacy notes
+
+### Destructive Action Confirmation
+- [ ] Clear Current Session: confirms count, "This cannot be undone"
+- [ ] Clear Saved History: confirms count, "This cannot be undone"
+- [ ] Clear All Data: lists all affected data, "This cannot be undone"
+- [ ] Clean Up Orphan Blobs: shows orphan count and size, "permanently deleted"
+
+### Copy/Paste Feedback
+- [ ] Copy Only: "Copied — press ⌘V to paste"
+- [ ] Automatic Paste + Accessibility: no confirmation, direct paste
+- [ ] Automatic Paste fallback: "Copied — Automatic Paste needs Accessibility permission"
+- [ ] Ad-hoc build fallback: "Copied — Accessibility permission may need to be re-granted"
+
+### Shortcut Customization Messaging
+- [ ] Invalid shortcut: red error with reason
+- [ ] Warning shortcut: orange warning, still accepted
+- [ ] Valid shortcut: no message
+- [ ] Inline note: "Default: ⌘⇧V. If this conflicts with Paste and Match Style, try ⌘⌥V instead."
+
+### Accessibility Flow Messaging
+- [ ] Live status in Preferences: "Automatic Paste is available" or "needs Accessibility permission"
+- [ ] Diagnostic block: mode, trust, bundle ID, app path, signing class
+- [ ] Troubleshooting command copyable
+- [ ] Menu bar status line updates live
+
+### Tester Packet Review
+- [ ] Release/Alpha-0.4.0-Tester-Packet.md exists
+- [ ] Install instructions clear
+- [ ] Permission instructions clear
+- [ ] Core workflows documented
+- [ ] Known limitations listed
+- [ ] Bug report template included
+- [ ] Uninstall/reset instructions included
+
+### Regression (Phase 16)
+- [ ] Plain text capture unchanged
+- [ ] URL capture unchanged
+- [ ] File reference capture unchanged
+- [ ] Rich text/HTML capture unchanged
+- [ ] Image capture unchanged
+- [ ] PDF capture unchanged
+- [ ] Shortcut customization persists
+- [ ] Star click save still works
+- [ ] Copy Only still works
+- [ ] Automatic Paste still works / falls back
+- [ ] Clear Saved History works
+- [ ] Clear All Data resets everything
+- [ ] 802 tests pass
+- [ ] Build succeeds
+- [ ] Release verification passes
+- [ ] Local QA install succeeds
+
 ### Behaviors requiring manual QA (hard to unit test)
 
 - Full capture pipeline (ClipboardMonitor polling + AppKit pasteboard access)
