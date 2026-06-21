@@ -79,6 +79,14 @@ if [ ! -f "$APP_BUNDLE/Contents/Info.plist" ]; then
     exit 1
 fi
 
+# Seal the app bundle with an ad-hoc signature so the bundle gets a
+# real _CodeSignature/CodeResources file. A linker-only signature (what
+# swift build produces) has no bundle seal and fails codesign --verify
+# --deep --strict, which verify-release.sh runs against the DMG payload.
+# Ad-hoc (-) is the right identity for local QA builds.
+echo "--- Sealing app bundle with ad-hoc signature ---"
+codesign --force --deep --sign - "$APP_BUNDLE"
+
 echo ""
 echo "Build complete: $APP_BUNDLE"
 echo "Run with: open \"$APP_BUNDLE\""
