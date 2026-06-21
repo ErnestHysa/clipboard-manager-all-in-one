@@ -66,6 +66,25 @@ struct QuickSwitcherView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
                 }
+                // Panel close button. The borderless HUD conversion removed
+                // the native title-bar close affordance, so the SwiftUI view
+                // owns the dismissal surface. Uses the plain `xmark` glyph
+                // (not xmark.circle.fill, which the clear-search button above
+                // already uses) to keep the two affordances visually distinct.
+                // Wired to `onDismiss`, which FloatingPanelController routes
+                // to hidePanel() — the same path the Escape backstop uses, so
+                // the close button and Escape are guaranteed to run identical
+                // teardown (monitor removal + orderOut).
+                Button(action: { onDismiss() }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .accessibilityHint("Closes the Quick Switcher")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
