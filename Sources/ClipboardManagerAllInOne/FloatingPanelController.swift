@@ -58,6 +58,23 @@ final class FloatingPanelController {
     static let panelWidth: CGFloat = 420
     static let panelHeight: CGFloat = 480
 
+    /// Style mask for the Quick Switcher HUD panel. Exposed as a testable
+    /// constant — see `HUDPanelConfigurationTests`. `.borderless` strips the
+    /// title bar so `frame.size` matches the visible content rectangle (the
+    /// root-cause fix for screen-edge clipping). `.nonactivatingPanel` lets
+    /// the panel become the key window without activating the app, preserving
+    /// the previous app for the direct-paste path.
+    static let panelStyleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
+
+    /// Corner radius drawn by the SwiftUI HUD container (not by AppKit — the
+    /// panel itself is transparent and borderless). Centralised here so the
+    /// confirmation view, the switcher view, and tests agree on one value.
+    static let panelCornerRadius: CGFloat = 12
+
+    /// Hairline border drawn by the SwiftUI HUD container for definition
+    /// against arbitrary wallpapers. Kept thin to match Spotlight/Raycast.
+    static let panelBorderWidth: CGFloat = 0.5
+
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
     }
@@ -86,6 +103,11 @@ final class FloatingPanelController {
         // scroll position and selection snap back to the top on every open.
         resetView()
 
+        // Position uses the locked constant size (see positionNearCursor),
+        // then setFrame(_:display:) atomically sets both size AND origin.
+        // Called AFTER resetView so the SwiftUI hosting controller is already
+        // attached — any intrinsic-content-size pass it triggers cannot beat
+        // the explicit setFrame that follows.
         positionNearCursor()
         panel?.makeKeyAndOrderFront(nil)
         installKeyShortcutMonitor()
@@ -111,29 +133,64 @@ final class FloatingPanelController {
             height: Self.panelHeight
         )
 
+        // Modern borderless HUD configuration.
+        //
+        // The old [.titled, .fullSizeContentView] mask was the root cause of
+        // the persistent screen-edge clipping: the title bar's height is part
+        // of the panel's `frame.size`, so clamping on `frame.size` left the
+        // visual top edge rendering under the menu bar / off-screen even when
+        // the frame was technically in-bounds. Spotlight / Raycast / every
+        // modern macOS overlay avoids this by using a borderless, transparent
+        // panel where the SwiftUI content draws its own background, rounded
+        // corners, and border. With no title-bar overhang, the frame and the
+        // visible content are the same rectangle, so the pure clamping math
+        // finally matches what the user sees.
+        //
+        // .nonactivatingPanel: the panel becomes the key window (keyboard
+        //   input flows) WITHOUT activating the application. Critical for a
+        //   clipboard picker — the previous app stays frontmost so the
+        //   direct-paste path still has a valid target.
+        // .borderless: no title bar, no chrome. SwiftUI draws everything.
         let panel = NSPanel(
             contentRect: rect,
-            styleMask: [.titled, .fullSizeContentView, .closable],
+            styleMask: Self.panelStyleMask,
             backing: .buffered,
             defer: false
         )
 
-        panel.title = "Clipboard History"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
+        // Transparent + non-opaque: the OS-provided shadow follows the
+        // visible (non-clear) content drawn by SwiftUI, so the rounded
+        // corners of the material background produce a correctly-shaped
+        // shadow with no title-bar overhang to confuse it.
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
         panel.level = .floating
+
+        // A transient picker is positioned by the app near the cursor; it
+        // should not be draggable by its background (Spotlight isn't). This
+        // also prevents accidental drags from being interpreted as a re-flow
+        // that triggers a follow-up setFrameOrigin.
+        panel.isMovableByWindowBackground = false
+        panel.isMovable = false
+
+        // Lifecycle lock: pin min == max == desired size so neither the
+        // hosting controller's intrinsic-content-size pass nor a
+        // windowDidResize notification can change the panel's dimensions
+        // after we set the spawn origin. This is the structural fix that
+        // makes post-setFrameOrigin repositioning mathematically impossible.
+        let lockedSize = NSSize(width: Self.panelWidth, height: Self.panelHeight)
+        panel.minSize = lockedSize
+        panel.maxSize = lockedSize
+
         // .canJoinAllSpaces: visible on every Space (including fullscreen apps).
         // .fullScreenAuxiliary: can share a Space with a fullscreen app without
         //   pulling the background app out of fullscreen mode.
         // .transient: may move offscreen during Spaces transition animations
         //   (the panel does not need to be visible during the animation).
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.isOpaque = false
-        panel.backgroundColor = NSColor.windowBackgroundColor
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
 
         // Ensure the panel becomes the key window when shown so that
         // keyboard events are delivered reliably on macOS 15.4+.
@@ -221,6 +278,14 @@ final class FloatingPanelController {
     /// Multi-monitor aware: the active screen is the one containing the mouse
     /// cursor (not necessarily the primary display). The pure clamping math
     /// is delegated to `WindowGeometry` for testability.
+    ///
+    /// Lifecycle lock: we deliberately use the constant `panelWidth`/`panelHeight`
+    /// (NOT `panel.frame.size`) when computing the origin, then set BOTH the
+    /// origin AND size atomically via `setFrame(_:display:)`. Combined with
+    /// the min==max size lock in `createPanel()`, this guarantees the panel's
+    /// on-screen rectangle cannot be changed by a subsequent resize/layout
+    /// pass — eliminating the post-`setFrameOrigin` repositioning that caused
+    /// the live-clipping symptom even when the pure math was correct.
     private func positionNearCursor() {
         guard let panel = panel else { return }
 
@@ -234,13 +299,18 @@ final class FloatingPanelController {
 
         guard let screen = screen else { return }
 
+        // Use the constant target size, not panel.frame.size, so the clamp
+        // math runs against the rectangle we are about to lock in.
+        let panelSize = CGSize(width: Self.panelWidth, height: Self.panelHeight)
+
         let origin = WindowGeometry.clampedOrigin(
-            panelSize: panel.frame.size,
+            panelSize: panelSize,
             anchor: mouseLocation,
             visibleFrame: screen.visibleFrame
         )
 
-        panel.setFrameOrigin(origin)
+        let targetFrame = CGRect(origin: origin, size: panelSize)
+        panel.setFrame(targetFrame, display: false)
     }
 
     // MARK: - Selection
@@ -334,6 +404,15 @@ private struct CopyConfirmationView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(width: FloatingPanelController.panelWidth, height: FloatingPanelController.panelHeight)
-        .background(Color(nsColor: .windowBackgroundColor))
+        // Same HUD chrome as the main QuickSwitcher: the panel is now
+        // borderless + transparent, so the SwiftUI view owns the visual
+        // window shape. A material background + rounded corners + thin
+        // border makes the confirmation look like the same floating window
+        // rather than a flat overlay pasted on the desktop.
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: FloatingPanelController.panelCornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: FloatingPanelController.panelCornerRadius)
+                .strokeBorder(.quaternary, lineWidth: FloatingPanelController.panelBorderWidth)
+        )
     }
 }
