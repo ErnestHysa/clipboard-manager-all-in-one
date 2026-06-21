@@ -123,6 +123,16 @@ struct QuickSwitcherView: View {
         .onReceive(NotificationCenter.default.publisher(for: .quickSwitcherCmdSPressed)) { _ in
             toggleSaveSelected()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .quickSwitcherPanelDidOpen)) { _ in
+            // Belt-and-suspenders alongside the fresh-view guarantee in
+            // FloatingPanelController.resetView(). Ensures search text,
+            // selection, and focus all snap back to a clean state on every
+            // panel open, even if SwiftUI somehow preserves @State across a
+            // hosting controller swap.
+            searchText = ""
+            selection = filteredEntries.first?.id
+            searchFieldFocused = true
+        }
     }
 
     // MARK: - Subviews
@@ -148,6 +158,16 @@ struct QuickSwitcherView: View {
                     withAnimation(.easeOut(duration: 0.1)) {
                         proxy.scrollTo(id, anchor: .center)
                     }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .quickSwitcherPanelDidOpen)) { _ in
+                // Explicit scroll-to-top on panel open. The view is recreated
+                // each time (guaranteeing fresh @State), but this ensures the
+                // ScrollView also snaps to the first row even if SwiftUI
+                // preserves internal scroll offset across hosting controller
+                // swaps.
+                if let firstID = filteredEntries.first?.id {
+                    proxy.scrollTo(firstID, anchor: .top)
                 }
             }
         }
