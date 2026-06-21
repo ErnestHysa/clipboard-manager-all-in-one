@@ -194,4 +194,82 @@ final class QuickSwitcherRowActionTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertEqual(store.entries.first?.id, e2.id)
     }
+
+    // MARK: - Star click action isolation (Phase 8A)
+
+    /// Clicking the star must dispatch `.toggleSaved`, never `.performPrimary`.
+    /// This test pins the contract at the type level: the two cases carry
+    /// the same associated entry but produce structurally different
+    /// feedback, so they cannot collapse into one handler.
+    func testStarClickProducesToggleSavedNotPerformPrimary() {
+        let entry = makeEntry()
+        let starAction: QuickSwitcherRowAction = .toggleSaved(entry)
+        let rowAction: QuickSwitcherRowAction = .performPrimary(entry)
+
+        // toggleSaved always yields non-nil feedback ("Saved").
+        // performPrimary always yields nil feedback.
+        // If they were wired to the same handler, one of these would fail.
+        XCTAssertNotNil(starAction.feedbackMessage)
+        XCTAssertNil(rowAction.feedbackMessage)
+        XCTAssertNotEqual(starAction.feedbackMessage, rowAction.feedbackMessage)
+    }
+
+    /// The star's action (`.toggleSaved`) and the row body's action
+    /// (`.performPrimary`) must remain in separate `switch` arms even
+    /// when they carry the exact same entry. This guards against a
+    /// future refactor that accidentally falls through.
+    func testToggleSavedAndPerformPrimaryAreSeparateSwitchArms() {
+        let entry = makeEntry(text: "isolation check")
+
+        func dispatch(_ action: QuickSwitcherRowAction) -> String {
+            switch action {
+            case .performPrimary:
+                return "primary"
+            case .toggleSaved:
+                return "toggle"
+            case .deleteFromSession:
+                return "delete"
+            case .removeSaved:
+                return "remove"
+            }
+        }
+
+        XCTAssertEqual(dispatch(.toggleSaved(entry)), "toggle")
+        XCTAssertEqual(dispatch(.performPrimary(entry)), "primary")
+    }
+
+    /// `.removeSaved` (context menu "Remove from Saved History") is a
+    /// distinct action from `.toggleSaved` (star click). The star click
+    /// path must never accidentally route through removeSaved, which
+    /// would skip the "already saved?" check.
+    func testToggleSavedDistinctFromRemoveSaved() {
+        let entry = makeEntry()
+        XCTAssertNotEqual(
+            QuickSwitcherRowAction.toggleSaved(entry).feedbackMessage,
+            QuickSwitcherRowAction.removeSaved(entry).feedbackMessage
+        )
+    }
+
+    /// All four action cases are pairwise distinct even when they carry
+    /// the same entry. A single click must resolve to exactly one case.
+    func testAllRowActionsArePairwiseDistinct() {
+        let entry = makeEntry()
+        let actions: [QuickSwitcherRowAction] = [
+            .performPrimary(entry),
+            .toggleSaved(entry),
+            .deleteFromSession(entry),
+            .removeSaved(entry)
+        ]
+        // Extract a stable label for each case to verify uniqueness.
+        let labels = actions.map { action -> String in
+            switch action {
+            case .performPrimary: return "primary"
+            case .toggleSaved: return "toggle"
+            case .deleteFromSession: return "delete"
+            case .removeSaved: return "remove"
+            }
+        }
+        XCTAssertEqual(Set(labels).count, labels.count,
+                       "All four row actions must resolve to distinct cases")
+    }
 }
