@@ -26,9 +26,12 @@ final class SavedHistoryEntry {
     var contentHash: String
 
     // Phase 9: kind-aware fields
-    /// Raw value of ClipboardKind. Defaults to "plainText" for existing
-    /// entries so no migration is needed.
-    var kindRaw: String
+    /// Raw value of ClipboardKind. Optional so that stores created before
+    /// Phase 9 (which lack this column) can be opened via CoreData's
+    /// lightweight migration — a non-optional attribute cannot be added
+    /// to existing rows without a value, which blocks ModelContainer
+    /// creation and puts the store in an unavailable state.
+    var kindRaw: String?
     /// For url items: the full URL string.
     var urlString: String?
     /// For fileReference items: the file URL string(s), newline-separated
@@ -80,9 +83,9 @@ final class SavedHistoryEntry {
     }
 
     /// Computed kind — falls back to .plainText for existing pre-Phase-9
-    /// entries that lack a kindRaw value.
+    /// entries whose kindRaw is nil (migrated from a schema without the column).
     var kind: ClipboardKind {
-        ClipboardKind(rawValue: kindRaw) ?? .plainText
+        ClipboardKind(rawValue: kindRaw ?? ClipboardKind.plainText.rawValue) ?? .plainText
     }
 
     /// Icon name for the entry kind (SF Symbol).
@@ -107,7 +110,7 @@ final class SavedHistoryEntry {
         sourceDisplayName: String? = nil,
         sourceBundleIdentifier: String? = nil,
         contentHash: String,
-        kindRaw: String = ClipboardKind.plainText.rawValue,
+        kindRaw: String? = ClipboardKind.plainText.rawValue,
         urlString: String? = nil,
         fileURLString: String? = nil,
         richTextData: Data? = nil,

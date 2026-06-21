@@ -188,6 +188,75 @@ final class SavedHistoryStoreTests: XCTestCase {
         XCTAssertEqual(all.last?.plainText, "first")
     }
 
+    // MARK: - kindRaw Migration Compatibility (Phase 6 → Phase 9+)
+
+    /// Stores created before Phase 9 lack the kindRaw column. After making
+    /// kindRaw optional, those rows migrate with nil and the computed `kind`
+    /// must fall back to .plainText. This is what allows the Phase 6 on-disk
+    /// store to open without a ModelContainer failure.
+    func testKindRawDefaultsToPlainTextWhenNil() {
+        let entry = SavedHistoryEntry(
+            capturedAt: Date(),
+            plainText: "legacy",
+            previewText: "legacy",
+            contentHash: "hash123",
+            kindRaw: nil
+        )
+        XCTAssertEqual(entry.kind, .plainText,
+                       "Nil kindRaw from pre-Phase-9 migration should default to plainText")
+    }
+
+    func testKindRawExplicitValuePreserved() {
+        let entry = SavedHistoryEntry(
+            capturedAt: Date(),
+            plainText: "url entry",
+            previewText: "url entry",
+            contentHash: "hash456",
+            kindRaw: ClipboardKind.url.rawValue
+        )
+        XCTAssertEqual(entry.kind, .url)
+    }
+
+    // MARK: - Store Recovery
+
+    /// When the on-disk store file is corrupt or has an incompatible schema,
+    /// makeStore(at:) must back up the bad files and create a fresh store
+    /// rather than entering a permanent unavailable state.
+    func testStoreRecoversFromCorruptStoreFile() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let storeURL = tmpDir.appendingPathComponent("TestRecovery.store")
+        // Write garbage to simulate a corrupt / incompatible store file.
+        try Data([0xDE, 0xAD, 0xBE, 0xEF]).write(to: storeURL)
+
+        let recovered = SavedHistoryStore.makeStore(at: storeURL)
+        XCTAssertTrue(recovered.isAvailable,
+                       "Store should recover from corrupt file via backup-and-recreate")
+        XCTAssertEqual(recovered.savedCount, 0)
+
+        // The corrupt file must have been backed up, not silently deleted.
+        let contents = (try? FileManager.default.contentsOfDirectory(atPath: tmpDir.path)) ?? []
+        XCTAssertTrue(contents.contains { $0.contains(".bak") },
+                       "Corrupt store file should be preserved as a .bak backup")
+    }
+
+    /// A fresh store at a path with no existing file should open normally
+    /// without triggering the recovery path.
+    func testStoreOpensFreshWhenNoExistingFile() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let storeURL = tmpDir.appendingPathComponent("TestFresh.store")
+        let store = SavedHistoryStore.makeStore(at: storeURL)
+        XCTAssertTrue(store.isAvailable)
+        XCTAssertEqual(store.savedCount, 0)
+    }
+
     // MARK: - Helpers
 
     private func makeEntry(text: String) -> ClipboardEntry {
