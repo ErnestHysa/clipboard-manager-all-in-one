@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+/// Posted when the Quick Switcher panel is ordered front. The hosted SwiftUI
+/// view listens via `.onReceive` and resets its search text, selection, and
+/// scroll position to the top — ensuring a fresh state every time the panel
+/// is opened rather than inheriting stale scroll or selection from a prior
+/// session.
+extension Notification.Name {
+    static let quickSwitcherPanelDidOpen = Notification.Name("QuickSwitcherPanelDidOpen")
+}
+
 /// Posted when Cmd+S is intercepted at the AppKit level while the Quick
 /// Switcher panel is key. The hosted SwiftUI view listens via `.onReceive`
 /// and toggles the save state of its selected row.
@@ -17,9 +26,10 @@ extension Notification.Name {
 
 /// Manages the Quick Switcher floating panel.
 ///
-/// Creates an NSPanel hosting SwiftUI, positions it near the cursor,
-/// and handles show/hide. The panel uses floating level and can join
-/// all Spaces including fullscreen auxiliaries.
+/// Creates an NSPanel hosting SwiftUI, positions it near the cursor, clamped
+/// to the active screen's visible frame, and handles show/hide. The panel
+/// uses floating level and can join all Spaces including fullscreen
+/// auxiliaries.
 @MainActor
 final class FloatingPanelController {
 
@@ -28,21 +38,25 @@ final class FloatingPanelController {
     private var hostingController: NSHostingController<QuickSwitcherView>?
     private var closeWorkItem: DispatchWorkItem?
 
-    /// Local NSEvent monitor that intercepts Cmd+S while the panel is key.
-    /// Installed in `showPanel`, removed in `hidePanel`. This is the
-    /// AppKit-level backup for the SwiftUI `.onKeyPress` handler — see
-    /// the note on `quickSwitcherCmdSPressed`.
+    /// Local NSEvent monitor that intercepts Escape and Cmd+S while the panel
+    /// is key. Installed in `showPanel`, removed in `hidePanel`.
+    ///
+    /// Escape hides the panel directly (the controller owns the dismiss path).
+    /// Cmd+S posts `quickSwitcherCmdSPressed` for the SwiftUI view to handle
+    /// (toggling the selected row's saved state requires view-level context).
+    ///
+    /// SwiftUI's `.onKeyPress` is unreliable on macOS 15.4+ when the search
+    /// TextField holds keyboard focus — both Escape and Cmd+S can be absorbed
+    /// by the first responder before reaching the container's handler. This
+    /// monitor fires before the responder chain, guaranteeing delivery.
     ///
     /// Owned through `LocalEventMonitor`, which guarantees the monitor token
     /// is removed even if this controller is deallocated while the panel is
-    /// visible (the token would otherwise leak for the app's lifetime). The
-    /// monitor object is created lazily on first install because its handler
-    /// captures `self`.
-    private var cmdSMonitor: LocalEventMonitor?
+    /// visible (the token would otherwise leak for the app's lifetime).
+    private var keyShortcutMonitor: LocalEventMonitor?
 
     static let panelWidth: CGFloat = 420
     static let panelHeight: CGFloat = 480
-    private let margin: CGFloat = 8
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -66,16 +80,24 @@ final class FloatingPanelController {
             createPanel()
         }
 
-        // Reset the view for clean state each time
+        // Reset the view for clean state each time. This creates a brand-new
+        // QuickSwitcherView instance so all @State properties (search text,
+        // selection, feedback) start from their defaults — guaranteeing the
+        // scroll position and selection snap back to the top on every open.
         resetView()
 
         positionNearCursor()
         panel?.makeKeyAndOrderFront(nil)
-        installCmdSMonitor()
+        installKeyShortcutMonitor()
+
+        // Signal the hosted view to reset scroll/selection/focus. Belt-and-
+        // suspenders alongside the fresh-view guarantee above — also makes
+        // the reset intent explicit and testable.
+        NotificationCenter.default.post(name: .quickSwitcherPanelDidOpen, object: nil)
     }
 
     func hidePanel() {
-        removeCmdSMonitor()
+        removeKeyShortcutMonitor()
         panel?.orderOut(nil)
     }
 
@@ -101,7 +123,12 @@ final class FloatingPanelController {
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // .canJoinAllSpaces: visible on every Space (including fullscreen apps).
+        // .fullScreenAuxiliary: can share a Space with a fullscreen app without
+        //   pulling the background app out of fullscreen mode.
+        // .transient: may move offscreen during Spaces transition animations
+        //   (the panel does not need to be visible during the animation).
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.isOpaque = false
         panel.backgroundColor = NSColor.windowBackgroundColor
         panel.hasShadow = true
@@ -187,31 +214,33 @@ final class FloatingPanelController {
 
     // MARK: - Positioning
 
-    /// Positions the panel near the cursor, clamped to the screen's visibleFrame.
+    /// Positions the panel near the cursor, clamped to the active screen's
+    /// visible frame with a 16pt margin so it never renders partially
+    /// off-screen — even when the cursor is at the extreme edge or corner.
+    ///
+    /// Multi-monitor aware: the active screen is the one containing the mouse
+    /// cursor (not necessarily the primary display). The pure clamping math
+    /// is delegated to `WindowGeometry` for testability.
     private func positionNearCursor() {
         guard let panel = panel else { return }
 
         let mouseLocation = NSEvent.mouseLocation
 
-        // Find the screen containing the cursor
+        // Find the screen containing the cursor. Falls back to NSScreen.main
+        // if the cursor is somehow in a gap between displays.
         let screen = NSScreen.screens.first { screen in
             NSMouseInRect(mouseLocation, screen.frame, false)
         } ?? NSScreen.main ?? NSScreen.screens.first
 
         guard let screen = screen else { return }
 
-        let visibleFrame = screen.visibleFrame
-        let panelSize = panel.frame.size
+        let origin = WindowGeometry.clampedOrigin(
+            panelSize: panel.frame.size,
+            anchor: mouseLocation,
+            visibleFrame: screen.visibleFrame
+        )
 
-        // Center on cursor
-        var x = mouseLocation.x - panelSize.width / 2
-        var y = mouseLocation.y - panelSize.height / 2
-
-        // Clamp to visible frame with margin
-        x = max(visibleFrame.minX + margin, min(x, visibleFrame.maxX - panelSize.width - margin))
-        y = max(visibleFrame.minY + margin, min(y, visibleFrame.maxY - panelSize.height - margin))
-
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.setFrameOrigin(origin)
     }
 
     // MARK: - Selection
@@ -238,42 +267,54 @@ final class FloatingPanelController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: workItem)
     }
 
-    // MARK: - Cmd+S Local Monitor
+    // MARK: - Keyboard Shortcut Monitor (Escape + Cmd+S)
 
-    /// Install an app-local NSEvent monitor that intercepts Cmd+S while
-    /// the Quick Switcher panel is the key window. The monitor posts
-    /// `quickSwitcherCmdSPressed`, which the hosted SwiftUI view receives
-    /// via `.onReceive` to toggle the selected row's saved state.
+    /// Install an app-local NSEvent monitor that intercepts Escape and Cmd+S
+    /// while the Quick Switcher panel is the key window.
     ///
-    /// This guarantees Cmd+S delivery independent of SwiftUI's `.onKeyPress`
-    /// propagation, which is unreliable when the search TextField holds
-    /// keyboard focus on macOS 15.4+.
-    private func installCmdSMonitor() {
-        if cmdSMonitor == nil {
-            cmdSMonitor = LocalEventMonitor { [weak self] event in
-                // Pull the Cmd+S decision from the event in the non-isolated
-                // handler (NSEvent is non-Sendable, so it cannot cross into a
-                // @MainActor context). Only the panel key-window check needs
-                // the main actor. Local monitors dispatch synchronously on the
-                // main thread, so the hop is always sound.
+    /// Escape calls `hidePanel()` directly — the controller owns the dismiss
+    /// path. Cmd+S posts `quickSwitcherCmdSPressed`, which the hosted SwiftUI
+    /// view receives via `.onReceive` to toggle the selected row's saved state.
+    ///
+    /// This guarantees Escape and Cmd+S delivery independent of SwiftUI's
+    /// `.onKeyPress` propagation, which is unreliable when the search
+    /// TextField holds keyboard focus on macOS 15.4+.
+    private func installKeyShortcutMonitor() {
+        if keyShortcutMonitor == nil {
+            keyShortcutMonitor = LocalEventMonitor { [weak self] event in
+                // Pull the key decision from the event in the non-isolated
+                // handler (NSEvent is non-Sendable, so it cannot cross into
+                // a @MainActor context). Only the panel key-window check and
+                // the dismiss action need the main actor. Local monitors
+                // dispatch synchronously on the main thread, so the hop is
+                // always sound.
+                let isEscape = event.keyCode == 53  // kVK_Escape
                 let isCmdS = event.modifierFlags.contains(.command)
                     && event.charactersIgnoringModifiers?.lowercased() == "s"
-                guard isCmdS else { return event }
+                guard isEscape || isCmdS else { return event }
 
                 let panelIsKey = MainActor.assumeIsolated {
                     self?.panel?.isKeyWindow == true
                 }
                 guard panelIsKey else { return event }
 
+                if isEscape {
+                    MainActor.assumeIsolated {
+                        self?.hidePanel()
+                    }
+                    return nil
+                }
+
+                // Cmd+S
                 NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
                 return nil
             }
         }
-        cmdSMonitor?.install(matching: .keyDown)
+        keyShortcutMonitor?.install(matching: .keyDown)
     }
 
-    private func removeCmdSMonitor() {
-        cmdSMonitor?.uninstall()
+    private func removeKeyShortcutMonitor() {
+        keyShortcutMonitor?.uninstall()
     }
 }
 
