@@ -561,4 +561,47 @@ final class PreferencesViewModelTests: XCTestCase {
         XCTAssertTrue(vm.axTrusted)
         XCTAssertEqual(vm.signingLabel, "Apple Development")
     }
+
+    // MARK: - Developer QA callbacks
+
+    /// `resetAccessibilityPermissions()` must route through its callback so the
+    /// window controller can hand off to DeveloperToolsManager. Verifies the
+    /// intent is forwarded (not that tccutil runs — that is an integration
+    /// concern out of scope for unit tests).
+    func testResetAccessibilityPermissionsFiresCallback() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        var fired = false
+        vm.onRequestResetAccessibility = { fired = true }
+
+        vm.resetAccessibilityPermissions()
+        XCTAssertTrue(fired, "resetAccessibilityPermissions should invoke onRequestResetAccessibility")
+    }
+
+    /// `rebuildAndRelaunch()` must route through its callback so the window
+    /// controller can spawn the detached update script.
+    func testRebuildAndRelaunchFiresCallback() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        var fired = false
+        vm.onRequestRebuildAndRelaunch = { fired = true }
+
+        vm.rebuildAndRelaunch()
+        XCTAssertTrue(fired, "rebuildAndRelaunch should invoke onRequestRebuildAndRelaunch")
+    }
+
+    /// With no callback wired, the methods must be no-ops (never crash).
+    func testDeveloperQAActionsAreSafeWithoutCallback() {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        vm.resetAccessibilityPermissions()
+        vm.rebuildAndRelaunch()
+        // No assertion needed — reaching here means no crash.
+    }
 }

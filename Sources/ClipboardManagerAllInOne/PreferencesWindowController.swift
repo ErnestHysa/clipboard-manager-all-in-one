@@ -64,6 +64,10 @@ final class PreferencesWindowController {
         model.onRequestCopyDiagnosticReport = { AppPreferencesActions.shared.copyDiagnosticReport?() }
         model.onRequestRevealStorage = { AppPreferencesActions.shared.revealStorage?() }
 
+        // Developer QA: in-app lifecycle tools.
+        model.onRequestResetAccessibility = { DeveloperToolsManager.resetAccessibilityPermissions() }
+        model.onRequestRebuildAndRelaunch = { DeveloperToolsManager.triggerRebuildAndRelaunch() }
+
         self.viewModel = model
 
         let view = PreferencesView(viewModel: model)
