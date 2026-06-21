@@ -128,28 +128,19 @@ struct SavedHistoryView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: searchText.isEmpty ? "star" : "magnifyingglass")
-                .font(.system(size: 32))
-                .foregroundStyle(.tertiary)
-            Text(searchText.isEmpty
-                 ? "No saved items yet."
-                 : "No saved results for '\(searchText)'.")
-                .font(.headline)
-            if searchText.isEmpty {
-                Text("Save items from the Clipboard History with the star button or \u{2318}S.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else {
-                Text("Saved items are stored locally. Try a different search or clear the field to see all.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 16)
+        EmptyStateView(content: currentEmptyState)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 16)
+    }
+
+    /// Resolves the empty-state copy from the current search text via the
+    /// shared, testable `EmptyStateContent` model.
+    private var currentEmptyState: EmptyStateContent {
+        EmptyStateContent.resolve(
+            emptyState: .savedHistoryEmpty,
+            noResultsState: EmptyStateContent.savedHistoryNoSearchResults(query:),
+            searchText: searchText
+        )
     }
 
     private var footer: some View {

@@ -147,16 +147,8 @@ struct QuickSwitcherView: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: searchText.isEmpty ? "list.clipboard" : "magnifyingglass")
-                .font(.system(size: 32))
-                .foregroundStyle(.tertiary)
-            Text(searchText.isEmpty
-                 ? "Nothing copied yet.\nStart copying and your history will appear here."
-                 : "No session results for '\(searchText)'.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
+            Spacer(minLength: 0)
+            EmptyStateView(content: currentEmptyState)
             // Offer saved history search when there are no session results
             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && isSavedHistoryAvailable {
@@ -167,8 +159,20 @@ struct QuickSwitcherView: View {
                 .font(.callout)
                 .padding(.top, 4)
             }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 16)
+    }
+
+    /// Resolves the empty-state copy from the current search text via the
+    /// shared, testable `EmptyStateContent` model.
+    private var currentEmptyState: EmptyStateContent {
+        EmptyStateContent.resolve(
+            emptyState: .quickSwitcherEmptySession,
+            noResultsState: EmptyStateContent.quickSwitcherNoSearchResults(query:),
+            searchText: searchText
+        )
     }
 
     private var footer: some View {
@@ -186,7 +190,7 @@ struct QuickSwitcherView: View {
             Spacer()
             Text(footerHint)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

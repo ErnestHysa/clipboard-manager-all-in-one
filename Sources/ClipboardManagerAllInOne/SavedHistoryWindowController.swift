@@ -19,6 +19,10 @@ final class SavedHistoryWindowController {
     /// Used for paste-back when the user clicks "Paste".
     private var previousApp: NSRunningApplication?
 
+    /// Pending title-reset task from `showStatus`. Cancelled when a newer
+    /// status message arrives so a stale reset can't clobber a fresher title.
+    private var statusResetTask: Task<Void, Never>?
+
     init(
         savedStore: SavedHistoryStore,
         sessionStore: SessionHistoryStore,
@@ -241,11 +245,13 @@ final class SavedHistoryWindowController {
         #endif
         // Brief in-window feedback via title suffix.
         window?.title = "Saved History — \(message)"
-        Task { [weak self] in
+        // Cancel any pending reset so a slow, stale timer can't overwrite a
+        // newer status message that arrived in the meantime.
+        statusResetTask?.cancel()
+        statusResetTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            await MainActor.run {
-                self?.window?.title = "Saved History"
-            }
+            if Task.isCancelled { return }
+            self?.window?.title = "Saved History"
         }
     }
 

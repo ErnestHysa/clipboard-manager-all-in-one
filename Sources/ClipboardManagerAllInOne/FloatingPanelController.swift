@@ -32,7 +32,13 @@ final class FloatingPanelController {
     /// Installed in `showPanel`, removed in `hidePanel`. This is the
     /// AppKit-level backup for the SwiftUI `.onKeyPress` handler — see
     /// the note on `quickSwitcherCmdSPressed`.
-    private var cmdSMonitor: Any?
+    ///
+    /// Owned through `LocalEventMonitor`, which guarantees the monitor token
+    /// is removed even if this controller is deallocated while the panel is
+    /// visible (the token would otherwise leak for the app's lifetime). The
+    /// monitor object is created lazily on first install because its handler
+    /// captures `self`.
+    private var cmdSMonitor: LocalEventMonitor?
 
     static let panelWidth: CGFloat = 420
     static let panelHeight: CGFloat = 480
@@ -243,24 +249,31 @@ final class FloatingPanelController {
     /// propagation, which is unreliable when the search TextField holds
     /// keyboard focus on macOS 15.4+.
     private func installCmdSMonitor() {
-        removeCmdSMonitor()
-        cmdSMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-            [weak self] event in
-            guard let self = self,
-                  self.panel?.isKeyWindow == true,
-                  event.modifierFlags.contains(.command),
-                  event.charactersIgnoringModifiers?.lowercased() == "s"
-            else { return event }
-            NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
-            return nil
+        if cmdSMonitor == nil {
+            cmdSMonitor = LocalEventMonitor { [weak self] event in
+                // Pull the Cmd+S decision from the event in the non-isolated
+                // handler (NSEvent is non-Sendable, so it cannot cross into a
+                // @MainActor context). Only the panel key-window check needs
+                // the main actor. Local monitors dispatch synchronously on the
+                // main thread, so the hop is always sound.
+                let isCmdS = event.modifierFlags.contains(.command)
+                    && event.charactersIgnoringModifiers?.lowercased() == "s"
+                guard isCmdS else { return event }
+
+                let panelIsKey = MainActor.assumeIsolated {
+                    self?.panel?.isKeyWindow == true
+                }
+                guard panelIsKey else { return event }
+
+                NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
+                return nil
+            }
         }
+        cmdSMonitor?.install(matching: .keyDown)
     }
 
     private func removeCmdSMonitor() {
-        if let monitor = cmdSMonitor {
-            NSEvent.removeMonitor(monitor)
-            cmdSMonitor = nil
-        }
+        cmdSMonitor?.uninstall()
     }
 }
 
