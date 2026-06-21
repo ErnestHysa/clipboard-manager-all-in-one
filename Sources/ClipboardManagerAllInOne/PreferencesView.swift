@@ -331,11 +331,9 @@ struct PreferencesView: View {
                 // Action buttons
                 HStack(spacing: 8) {
                     Button("Refresh Storage") { viewModel.refreshStorage() }
+                    Button("Copy Diagnostic Report") { viewModel.copyDiagnosticReport() }
+                    Button("Reveal Storage in Finder") { viewModel.revealStorage() }
                 }
-            HStack(spacing: 8) {
-                Button("Copy Diagnostic Report") { viewModel.copyDiagnosticReport() }
-                Button("Reveal Storage in Finder") { viewModel.revealStorage() }
-            }
                 if viewModel.hasOrphanBlobs {
                     Button("Clean Up Orphan Blobs\u{2026}") {
                         viewModel.cleanUpOrphanBlobs()
