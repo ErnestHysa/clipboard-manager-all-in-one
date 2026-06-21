@@ -352,32 +352,36 @@ final class FloatingPanelController {
     private func installKeyShortcutMonitor() {
         if keyShortcutMonitor == nil {
             keyShortcutMonitor = LocalEventMonitor { [weak self] event in
-                // Pull the key decision from the event in the non-isolated
-                // handler (NSEvent is non-Sendable, so it cannot cross into
-                // a @MainActor context). Only the panel key-window check and
-                // the dismiss action need the main actor. Local monitors
-                // dispatch synchronously on the main thread, so the hop is
-                // always sound.
-                let isEscape = event.keyCode == 53  // kVK_Escape
-                let isCmdS = event.modifierFlags.contains(.command)
-                    && event.charactersIgnoringModifiers?.lowercased() == "s"
-                guard isEscape || isCmdS else { return event }
+                // Classify the key via the pure `PanelKeyShortcut` helper so
+                // the "which key code → which action" contract is unit-tested
+                // (see `PanelKeyShortcutTests`). Only the panel key-window
+                // check and the resulting action need the main actor. NSEvent
+                // is non-Sendable so it cannot cross into a @MainActor block,
+                // but local monitors dispatch synchronously on the main thread,
+                // so the hop is always sound.
+                guard let action = PanelKeyShortcut.action(for: event) else {
+                    return event
+                }
 
                 let panelIsKey = MainActor.assumeIsolated {
                     self?.panel?.isKeyWindow == true
                 }
                 guard panelIsKey else { return event }
 
-                if isEscape {
+                switch action {
+                case .dismiss:
+                    // Escape: the controller owns the dismiss path. Same
+                    // teardown the close button reaches via `onDismiss`.
                     MainActor.assumeIsolated {
                         self?.hidePanel()
                     }
                     return nil
+                case .toggleSaveSelected:
+                    // Cmd+S: toggling saved state needs view-level context
+                    // (the selected row), so route through a notification.
+                    NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
+                    return nil
                 }
-
-                // Cmd+S
-                NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
-                return nil
             }
         }
         keyShortcutMonitor?.install(matching: .keyDown)
