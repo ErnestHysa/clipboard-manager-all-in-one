@@ -56,6 +56,12 @@ struct QuickSwitcherView: View {
                     Button(action: { searchText = "" }) {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.tertiary)
+                            // Autonomous UX fix #3: explicit hit target. The
+                            // SF Symbol alone leaves a sub-16pt tappable area;
+                            // give it a 20x20 box so it's reachable near the
+                            // panel corner without precise aiming.
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -80,8 +86,26 @@ struct QuickSwitcherView: View {
             footer
         }
         .frame(width: 420, height: 480)
-        .background(Color(nsColor: .windowBackgroundColor))
+        // HUD chrome — the panel itself is now borderless + transparent, so
+        // the SwiftUI view owns the visual window shape: material background,
+        // rounded corners, and a hairline border for definition against any
+        // wallpaper. clipShape ensures the inner List/Dividers round off at
+        // the corners instead of poking past the rounded material.
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: FloatingPanelController.panelCornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: FloatingPanelController.panelCornerRadius)
+                .strokeBorder(.quaternary, lineWidth: FloatingPanelController.panelBorderWidth)
+        )
+        // Autonomous UX fix #1: kill the AppKit focus ring. `.focusable()`
+        // is needed so `.onKeyPress` receives events when the search field
+        // is not yet the first responder, but on macOS the focusable state
+        // draws a blue focus ring around the entire HUD whenever the
+        // container holds focus — glaring against a borderless overlay.
+        // `.focusEffectDisabled()` keeps focusability while suppressing the
+        // ring.
         .focusable()
+        .focusEffectDisabled()
         .onAppear {
             searchFieldFocused = true
             if selection == nil {
@@ -153,6 +177,13 @@ struct QuickSwitcherView: View {
                 .tag(entry.id)
             }
             .listStyle(.plain)
+            // Autonomous UX fix #2: hide the scrollbar. The List's native
+            // scroller renders on top of the right-side star hit target on
+            // every row — overlapping it precisely when the user is most
+            // likely to click save. The panel is keyboard-first (arrow keys
+            // + return), so the scrollbar is redundant; hiding it matches
+            // Spotlight/Raycast and removes the overlap.
+            .scrollIndicators(.hidden)
             .onChange(of: selection) { _, newValue in
                 if let id = newValue {
                     withAnimation(.easeOut(duration: 0.1)) {
