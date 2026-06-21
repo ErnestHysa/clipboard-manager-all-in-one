@@ -87,6 +87,12 @@ final class PreferencesViewModel: ObservableObject {
     /// User asked to reveal the storage folder in Finder.
     var onRequestRevealStorage: (() -> Void)?
 
+    // Developer QA: in-app lifecycle tools (reset TCC, rebuild & relaunch).
+    /// User asked to reset the Accessibility grant and restart the app.
+    var onRequestResetAccessibility: (() -> Void)?
+    /// User asked to rebuild, reset permissions, and relaunch the app.
+    var onRequestRebuildAndRelaunch: (() -> Void)?
+
     // MARK: - Injected system checks
 
     private let settings: SettingsManager
@@ -312,6 +318,12 @@ final class PreferencesViewModel: ObservableObject {
     func cleanUpOrphanBlobs() { onRequestCleanUpOrphanBlobs?() }
     func copyDiagnosticReport() { onRequestCopyDiagnosticReport?() }
     func revealStorage() { onRequestRevealStorage?() }
+
+    // Developer QA: in-app lifecycle actions. The heavy work (Process,
+    // terminate) lives in DeveloperToolsManager, wired by the window
+    // controller; the view model only routes the intent so it stays testable.
+    func resetAccessibilityPermissions() { onRequestResetAccessibility?() }
+    func rebuildAndRelaunch() { onRequestRebuildAndRelaunch?() }
 
     // MARK: - Derived display strings (pure, testable)
 

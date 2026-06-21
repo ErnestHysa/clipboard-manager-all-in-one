@@ -21,6 +21,7 @@ struct PreferencesView: View {
                 savedHistorySection
                 storageSection
                 privacySection
+                developerQASection
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -371,6 +372,48 @@ struct PreferencesView: View {
             Button("Clear All Data\u{2026}", role: .destructive) {
                 viewModel.clearAllData()
             }
+        }
+    }
+
+    // MARK: - Developer QA
+
+    /// In-app controls for the local QA loop: resetting a stuck macOS
+    /// Accessibility grant and triggering a rebuild + relaunch. Placed last so
+    /// it stays out of the everyday Preferences flow.
+    private var developerQASection: some View {
+        sectionContainer(title: "Developer QA") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Reset Accessibility Permissions")
+                    .font(.subheadline)
+                Text("Runs `tccutil reset Accessibility` for this app and restarts it. macOS will prompt for the Accessibility grant again on the next launch. Use this when permission is stuck after a rebuild.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button("Reset Accessibility Permissions\u{2026}", role: .destructive) {
+                viewModel.resetAccessibilityPermissions()
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Rebuild & Update App")
+                    .font(.subheadline)
+                Text("Compiles the latest code from source, resets TCC permissions, and relaunches the freshly built app. The app quits immediately and a background script performs the build, so it can take a minute to return.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button("Rebuild & Update App\u{2026}", role: .destructive) {
+                viewModel.rebuildAndRelaunch()
+            }
+
+            Text("These actions restart the app. Do not trigger during active clipboard capture you can't lose.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
