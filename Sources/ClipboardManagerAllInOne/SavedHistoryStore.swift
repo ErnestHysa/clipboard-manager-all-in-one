@@ -124,7 +124,12 @@ final class SavedHistoryStore: ObservableObject {
         self.status = .available
     }
 
-    private init(failureReason: String) {
+    /// Internal init for the unavailable (memory-only fallback) state. Internal
+    /// rather than private so unit tests can construct a store in the
+    /// unavailable state — the memory-only fallback is a first-class production
+    /// state (corrupt/incompatible store) that callers must handle, and it
+    /// needs to be testable without forcing a real disk failure.
+    init(failureReason: String) {
         self.container = nil
         self.context = nil
         self.status = .unavailable(failureReason)

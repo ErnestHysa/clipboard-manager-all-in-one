@@ -604,4 +604,80 @@ final class PreferencesViewModelTests: XCTestCase {
         vm.rebuildAndRelaunch()
         // No assertion needed — reaching here means no crash.
     }
+
+    // MARK: - Branch unification: dev-QA tools + SavedHistoryStore coexistence
+    //
+    // The Developer QA lifecycle tools and the restored SwiftData saved-history
+    // store were developed on two parallel branches. These tests pin that the
+    // merged view model exposes BOTH surfaces simultaneously: saved items are
+    // reflected in the UI AND the dev-QA intents still route through.
+
+    /// A single view model backed by a populated SavedHistoryStore must report
+    /// the correct saved count while still forwarding both developer-QA intents.
+    /// This is the core branch-unification guarantee.
+    func testSavedStorePopulatedAndDevQAIntentsCoexist() throws {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        _ = try store.save(makeEntry(text: "unified-save-1"))
+        _ = try store.save(makeEntry(text: "unified-save-2"))
+        _ = try store.save(makeEntry(text: "unified-save-3"))
+
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        // SwiftData/saved-history surface (restored by the fix branch).
+        XCTAssertTrue(vm.savedHistoryAvailable, "Saved History should be available after the merge")
+        XCTAssertEqual(vm.savedCountLabel, "3 items",
+                       "View model must reflect the restored saved store's count")
+
+        // Developer QA intents (added by the feature branch) must still route.
+        var resetFired = false
+        var rebuildFired = false
+        vm.onRequestResetAccessibility = { resetFired = true }
+        vm.onRequestRebuildAndRelaunch = { rebuildFired = true }
+
+        vm.resetAccessibilityPermissions()
+        vm.rebuildAndRelaunch()
+
+        XCTAssertTrue(resetFired, "Reset intent must route after unification with saved-history fixes")
+        XCTAssertTrue(rebuildFired, "Rebuild intent must route after unification with saved-history fixes")
+    }
+
+    /// After a refresh that picks up newly saved items, the dev-QA callbacks
+    /// remain wired and functional — refresh must not drop the routing.
+    func testRefreshPreservesSavedCountAndDevQARouting() throws {
+        let settings = makeSettings()
+        let store = SavedHistoryStore.makeInMemory()
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        XCTAssertEqual(vm.savedCountLabel, "0 items")
+
+        // Save an item out-of-band and refresh.
+        _ = try store.save(makeEntry(text: "post-init save"))
+        vm.refresh()
+
+        XCTAssertEqual(vm.savedCountLabel, "1 item")
+
+        var rebuildFired = false
+        vm.onRequestRebuildAndRelaunch = { rebuildFired = true }
+        vm.rebuildAndRelaunch()
+        XCTAssertTrue(rebuildFired)
+    }
+
+    /// When the saved store is unavailable (memory-only fallback), the dev-QA
+    /// intents must still route — the two surfaces are independent.
+    func testDevQAIntentsRouteEvenWhenSavedStoreUnavailable() {
+        let settings = makeSettings()
+        // A store forced into the unavailable state.
+        let store = SavedHistoryStore(failureReason: "forced unavailable for test")
+
+        let vm = makeViewModel(settings: settings, savedStore: store)
+
+        XCTAssertFalse(vm.savedHistoryAvailable)
+        XCTAssertEqual(vm.savedCountLabel, "Unavailable")
+
+        var resetFired = false
+        vm.onRequestResetAccessibility = { resetFired = true }
+        vm.resetAccessibilityPermissions()
+        XCTAssertTrue(resetFired, "Dev-QA routing must be independent of saved-store availability")
+    }
 }
