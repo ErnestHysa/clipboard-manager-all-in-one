@@ -112,6 +112,9 @@ struct QuickSwitcherView: View {
             moveSelection(by: 1)
             return .handled
         }
+        .onReceive(NotificationCenter.default.publisher(for: .quickSwitcherCmdSPressed)) { _ in
+            toggleSaveSelected()
+        }
     }
 
     // MARK: - Subviews

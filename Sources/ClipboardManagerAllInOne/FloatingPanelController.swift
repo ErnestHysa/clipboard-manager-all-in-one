@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// Posted when Cmd+S is intercepted at the AppKit level while the Quick
+/// Switcher panel is key. The hosted SwiftUI view listens via `.onReceive`
+/// and toggles the save state of its selected row.
+///
+/// This is the panel-level keyboard tracking block that backs Cmd+S.
+/// SwiftUI's `.onKeyPress(keys: ["s"])` alone is unreliable on macOS 15.4+
+/// when the search TextField holds keyboard focus — the event may be
+/// absorbed by the first responder before reaching the container's
+/// `.onKeyPress` handler. The local `NSEvent` monitor fires before the
+/// responder chain, guaranteeing delivery.
+extension Notification.Name {
+    static let quickSwitcherCmdSPressed = Notification.Name("QuickSwitcherCmdSPressed")
+}
+
 /// Manages the Quick Switcher floating panel.
 ///
 /// Creates an NSPanel hosting SwiftUI, positions it near the cursor,
@@ -13,6 +27,12 @@ final class FloatingPanelController {
     private var panel: NSPanel?
     private var hostingController: NSHostingController<QuickSwitcherView>?
     private var closeWorkItem: DispatchWorkItem?
+
+    /// Local NSEvent monitor that intercepts Cmd+S while the panel is key.
+    /// Installed in `showPanel`, removed in `hidePanel`. This is the
+    /// AppKit-level backup for the SwiftUI `.onKeyPress` handler — see
+    /// the note on `quickSwitcherCmdSPressed`.
+    private var cmdSMonitor: Any?
 
     static let panelWidth: CGFloat = 420
     static let panelHeight: CGFloat = 480
@@ -45,9 +65,11 @@ final class FloatingPanelController {
 
         positionNearCursor()
         panel?.makeKeyAndOrderFront(nil)
+        installCmdSMonitor()
     }
 
     func hidePanel() {
+        removeCmdSMonitor()
         panel?.orderOut(nil)
     }
 
@@ -79,6 +101,12 @@ final class FloatingPanelController {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+
+        // Ensure the panel becomes the key window when shown so that
+        // keyboard events are delivered reliably on macOS 15.4+.
+        // NSPanel's default for becomesKeyOnlyIfNeeded can prevent
+        // .onKeyPress handlers from receiving events.
+        panel.becomesKeyOnlyIfNeeded = false
 
         self.panel = panel
     }
@@ -202,6 +230,37 @@ final class FloatingPanelController {
         }
         closeWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: workItem)
+    }
+
+    // MARK: - Cmd+S Local Monitor
+
+    /// Install an app-local NSEvent monitor that intercepts Cmd+S while
+    /// the Quick Switcher panel is the key window. The monitor posts
+    /// `quickSwitcherCmdSPressed`, which the hosted SwiftUI view receives
+    /// via `.onReceive` to toggle the selected row's saved state.
+    ///
+    /// This guarantees Cmd+S delivery independent of SwiftUI's `.onKeyPress`
+    /// propagation, which is unreliable when the search TextField holds
+    /// keyboard focus on macOS 15.4+.
+    private func installCmdSMonitor() {
+        removeCmdSMonitor()
+        cmdSMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak self] event in
+            guard let self = self,
+                  self.panel?.isKeyWindow == true,
+                  event.modifierFlags.contains(.command),
+                  event.charactersIgnoringModifiers?.lowercased() == "s"
+            else { return event }
+            NotificationCenter.default.post(name: .quickSwitcherCmdSPressed, object: nil)
+            return nil
+        }
+    }
+
+    private func removeCmdSMonitor() {
+        if let monitor = cmdSMonitor {
+            NSEvent.removeMonitor(monitor)
+            cmdSMonitor = nil
+        }
     }
 }
 
