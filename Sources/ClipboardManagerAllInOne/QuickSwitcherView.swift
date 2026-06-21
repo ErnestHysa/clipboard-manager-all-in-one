@@ -91,6 +91,14 @@ struct QuickSwitcherView: View {
         .onChange(of: searchText) { _, _ in
             selection = filteredEntries.first?.id
         }
+        .onChange(of: sessionStore.entries) { _, _ in
+            // If the selected entry was removed from the session store
+            // (e.g., deleted by the user or evicted by dedup), reset to the
+            // first available row so the highlight never desyncs.
+            if let id = selection, !filteredEntries.contains(where: { $0.id == id }) {
+                selection = filteredEntries.first?.id
+            }
+        }
         .onKeyPress(.escape) {
             onDismiss()
             return .handled
@@ -221,6 +229,11 @@ struct QuickSwitcherView: View {
 
         let newIndex = min(max(currentIndex + offset, 0), filteredEntries.count - 1)
         selection = filteredEntries[newIndex].id
+
+        // Re-assert search-field focus after every keyboard navigation.
+        // Prevents silent focus loss when the user mashes arrow keys after
+        // clicking a row (the Button briefly steals first responder).
+        searchFieldFocused = true
     }
 
     // MARK: - Save Toggle
@@ -231,6 +244,7 @@ struct QuickSwitcherView: View {
             return
         }
         toggleSave(entry)
+        searchFieldFocused = true
     }
 
     private func toggleSave(_ entry: ClipboardEntry) {

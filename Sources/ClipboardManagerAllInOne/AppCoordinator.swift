@@ -413,7 +413,7 @@ final class AppCoordinator {
     }
 
     private func handlePauseToggle() {
-        // Monitor reads settings.isPaused on each poll.
+        clipboardMonitor?.setPaused(settings.isPaused)
     }
 
     // MARK: - Paste Mode

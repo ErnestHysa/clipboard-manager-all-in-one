@@ -42,3 +42,4 @@ Release/dmg-staging/
 Release/notary-logs/
 Release/.*.rw
 # Keep Release/README.md and manifest.example.json tracked
+.pragma/

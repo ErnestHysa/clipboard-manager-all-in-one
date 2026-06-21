@@ -3,17 +3,30 @@ import Foundation
 
 /// Monitors NSPasteboard.general for changes by polling changeCount.
 ///
-/// Polls every 0.5 seconds on the main actor. When a change is detected:
-/// 1. Snapshots frontmost app immediately
-/// 2. Checks self-write suppression and paused state
-/// 3. Debounces content reads by 120ms
-/// 4. Reads text, URLs, and file references (Phase 9)
-/// 5. Normalizes and deduplicates
-/// 6. Calls onCapture callback
+/// Polls every 0.5 seconds on the main actor with a 0.1s tolerance to allow
+/// the OS to coalesce timer firings and reduce energy impact. When a change
+/// is detected:
+/// 1. Checks paused state (cheapest check, before any pasteboard access)
+/// 2. Snapshots frontmost app immediately
+/// 3. Checks self-write suppression
+/// 4. Debounces content reads by 120ms
+/// 5. Reads text, URLs, and file references (Phase 9)
+/// 6. Normalizes and deduplicates
+/// 7. Calls onCapture callback
+///
+/// When paused via `setPaused(true)`, the poll timer is fully invalidated
+/// so the app consumes zero CPU on the polling path. `setPaused(false)`
+/// recreates the timer and resyncs `lastChangeCount`.
 ///
 /// All NSPasteboard access happens on the main actor.
 @MainActor
 final class ClipboardMonitor {
+
+    /// Polling interval in seconds.
+    static let pollInterval: TimeInterval = 0.5
+
+    /// Tolerance added to the poll timer to let the OS coalesce wakeups.
+    static let pollTolerance: TimeInterval = 0.1
 
     private let accessController: PasteboardAccessController
     private let normalizer = ClipboardNormalizer()
@@ -29,6 +42,10 @@ final class ClipboardMonitor {
     private var suppressedChangeCounts: Set<Int> = []
     private var pendingSource: ClipboardSource?
     private var pendingMarkers: PasteboardMarkers?
+
+    /// Whether polling is explicitly paused. When true, the poll timer is
+    /// invalidated so no CPU is spent on idle polling.
+    private var isPollingPaused: Bool = false
 
     /// Called when a new entry is captured. The coordinator stores it.
     var onCapture: ((ClipboardEntry) -> Void)?
@@ -55,13 +72,16 @@ final class ClipboardMonitor {
 
     func start() {
         guard pollTimer == nil else { return }
+        guard !isPollingPaused else { return }
         lastChangeCount = accessController.currentChangeCount
 
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.poll()
             }
         }
+        timer.tolerance = Self.pollTolerance
+        pollTimer = timer
     }
 
     func stop() {
@@ -71,9 +91,37 @@ final class ClipboardMonitor {
         debounceTimer = nil
     }
 
+    // MARK: - Pause / Resume
+
+    /// Whether the poll timer is currently active.
+    var isPolling: Bool { pollTimer != nil }
+
+    /// Pause or resume pasteboard polling.
+    ///
+    /// When paused, the poll timer is fully invalidated so the app consumes
+    /// zero CPU on the polling path. On resume, `lastChangeCount` is resynced
+    /// to the current pasteboard state and the timer is recreated.
+    ///
+    /// This is distinct from `stop()` which also clears the debounce timer
+    /// and pending state — `setPaused` only controls the poll timer lifecycle.
+    func setPaused(_ paused: Bool) {
+        isPollingPaused = paused
+        if paused {
+            pollTimer?.invalidate()
+            pollTimer = nil
+        } else {
+            start()
+        }
+    }
+
     // MARK: - Polling
 
     private func poll() {
+        // Cheapest check first: if settings say paused, bail before any
+        // pasteboard access. This is a safety net — setPaused should have
+        // already stopped the timer, but this guards against races.
+        guard !settings.isPaused else { return }
+
         let currentCount = accessController.currentChangeCount
 
         guard currentCount != lastChangeCount else { return }

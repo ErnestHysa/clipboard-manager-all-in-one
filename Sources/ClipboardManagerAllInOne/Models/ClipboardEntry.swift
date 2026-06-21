@@ -46,3 +46,15 @@ struct ClipboardEntry: Identifiable, Sendable {
         items.compactMap { $0.searchableText }.joined(separator: "\n")
     }
 }
+
+// MARK: - Equatable
+
+/// Identity-based equality for change detection in SwiftUI `.onChange`.
+/// Compares only the immutable `id` and the mutable `savedEntryID` — all
+/// other properties are `let` and cannot change after init, so a full
+/// structural comparison would be wasteful (items can contain large Data).
+extension ClipboardEntry: Equatable {
+    static func == (lhs: ClipboardEntry, rhs: ClipboardEntry) -> Bool {
+        lhs.id == rhs.id && lhs.savedEntryID == rhs.savedEntryID
+    }
+}

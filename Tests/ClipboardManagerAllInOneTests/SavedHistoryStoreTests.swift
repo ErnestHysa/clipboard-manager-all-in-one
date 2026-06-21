@@ -257,6 +257,34 @@ final class SavedHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.savedCount, 0)
     }
 
+    // MARK: - Fetch Limit (Performance Hardening)
+
+    /// fetchAll() respects maxFetchLimit when the store exceeds the cap.
+    func testFetchAllRespectsLimit() throws {
+        let limit = SavedHistoryStore.maxFetchLimit
+        for i in 0..<(limit + 10) {
+            _ = try store.save(makeEntry(text: "entry-\(i)"))
+        }
+
+        // savedCount uses fetchCount (unbounded) so reflects the true total.
+        XCTAssertEqual(store.savedCount, limit + 10)
+
+        // fetchAll() caps at maxFetchLimit.
+        let all = try store.fetchAll()
+        XCTAssertEqual(all.count, limit, "fetchAll must cap at maxFetchLimit")
+    }
+
+    /// search() inherits the fetchAll limit.
+    func testSearchRespectsLimit() throws {
+        let limit = SavedHistoryStore.maxFetchLimit
+        for i in 0..<(limit + 5) {
+            _ = try store.save(makeEntry(text: "common-prefix-\(i)"))
+        }
+
+        let results = try store.search("common-prefix")
+        XCTAssertEqual(results.count, limit, "search must cap at maxFetchLimit")
+    }
+
     // MARK: - Helpers
 
     private func makeEntry(text: String) -> ClipboardEntry {

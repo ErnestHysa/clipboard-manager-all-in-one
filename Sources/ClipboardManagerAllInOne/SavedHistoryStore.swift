@@ -397,11 +397,17 @@ final class SavedHistoryStore: ObservableObject {
         return (textLike, image, pdf)
     }
 
+    /// Maximum number of saved entries to load into memory in a single fetch.
+    /// Caps memory usage for users with large saved histories while remaining
+    /// far above any realistic manual-save count.
+    static let maxFetchLimit = 500
+
     func fetchAll() throws -> [SavedHistoryEntry] {
         guard let context else { throw SavedHistoryError.persistenceUnavailable }
-        let descriptor = FetchDescriptor<SavedHistoryEntry>(
+        var descriptor = FetchDescriptor<SavedHistoryEntry>(
             sortBy: [SortDescriptor(\.savedAt, order: .reverse)]
         )
+        descriptor.fetchLimit = Self.maxFetchLimit
         return try context.fetch(descriptor)
     }
 
