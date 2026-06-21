@@ -44,24 +44,62 @@ final class SavedHistoryStore: ObservableObject {
     /// Application Support. On failure, the store is created in an
     /// `unavailable` state — the app continues to run memory-only.
     static func makeDefault() -> SavedHistoryStore {
-        let directories = AppDirectories.shared
-        let storeURL = directories.persistentStoreURL
+        let storeURL = AppDirectories.shared.persistentStoreURL
+        return makeStore(at: storeURL)
+    }
 
-        // Ensure the directory exists before SwiftData tries to open the store.
+    /// Create an on-disk store at the given URL. If the existing store file
+    /// cannot be opened (schema incompatibility, corruption), the incompatible
+    /// files are moved aside as a timestamped backup and a fresh store is
+    /// created so the app remains functional rather than entering permanent
+    /// memory-only mode. The backed-up files are preserved for potential
+    /// manual recovery — no data is silently destroyed.
+    static func makeStore(at storeURL: URL) -> SavedHistoryStore {
         let fm = FileManager.default
         let dir = storeURL.deletingLastPathComponent()
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        let schema = Schema([SavedHistoryEntry.self])
+
+        // First attempt: open the existing store (or create a new one).
         do {
-            let schema = Schema([SavedHistoryEntry.self])
             let config = ModelConfiguration(schema: schema, url: storeURL)
             let container = try ModelContainer(for: schema, configurations: [config])
             let store = SavedHistoryStore(container: container)
             store.refreshCount()
             return store
         } catch {
-            let reason = "SwiftData initialization failed: \(error.localizedDescription)"
-            return SavedHistoryStore(failureReason: reason)
+            // The existing store is incompatible or corrupt. Back it up so
+            // no data is permanently lost, then create a fresh store.
+            #if DEBUG
+            print("[SavedHistoryStore] Store open failed (\(error.localizedDescription)). Backing up and recreating.")
+            #endif
+            Self.backupStoreFiles(at: storeURL)
+
+            do {
+                let config = ModelConfiguration(schema: schema, url: storeURL)
+                let container = try ModelContainer(for: schema, configurations: [config])
+                let store = SavedHistoryStore(container: container)
+                store.refreshCount()
+                return store
+            } catch {
+                let reason = "SwiftData initialization failed after recovery: \(error.localizedDescription)"
+                return SavedHistoryStore(failureReason: reason)
+            }
+        }
+    }
+
+    /// Move incompatible store files (.store, .store-wal, .store-shm) aside
+    /// so a fresh store can be created at the original URL. The backed-up
+    /// files are preserved for potential manual recovery.
+    private static func backupStoreFiles(at storeURL: URL) {
+        let fm = FileManager.default
+        let timestamp = Int(Date().timeIntervalSince1970)
+        for suffix in ["", "-wal", "-shm"] {
+            let original = URL(fileURLWithPath: storeURL.path + suffix)
+            guard fm.fileExists(atPath: original.path) else { continue }
+            let backup = URL(fileURLWithPath: storeURL.path + ".\(timestamp).bak" + suffix)
+            try? fm.moveItem(at: original, to: backup)
         }
     }
 

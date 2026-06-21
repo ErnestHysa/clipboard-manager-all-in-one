@@ -289,6 +289,14 @@ private struct QuickSwitcherRow: View {
 
     private var isSaved: Bool { entry.savedEntryID != nil }
 
+    /// Star color: yellow when saved, secondary grey when available,
+    /// tertiary (dimmed) when the saved store is unavailable so the
+    /// affordance stays visible without implying it is interactive.
+    private var starColor: Color {
+        guard savedAvailable else { return Color.secondary.opacity(0.35) }
+        return isSaved ? .yellow : .secondary
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             // Primary action target — sibling to the star, not a parent.
@@ -302,23 +310,32 @@ private struct QuickSwitcherRow: View {
             .accessibilityHint(primaryActionHint)
             .contextMenu { contextMenuItems }
 
-            // Save toggle — its own button, 32x32 hit area, sibling
-            // to the primary action button.
-            if savedAvailable {
-                Button(action: onToggleSave) {
-                    Image(systemName: isSaved ? "star.fill" : "star")
-                        .font(.system(size: 14))
-                        .foregroundStyle(isSaved ? Color.yellow : Color.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(isSaved ? "Remove from Saved History" : "Save to Saved History")
-                .accessibilityLabel(isSaved ? "Remove from Saved History" : "Save item")
-                .accessibilityHint(isSaved
+            // Save toggle — always rendered as a sibling button with an
+            // independent 32x32 hit area (Phase 8A architecture). When the
+            // saved store is unavailable the button is disabled and dimmed
+            // so the star stays visible without performing a no-op action.
+            Button(action: onToggleSave) {
+                Image(systemName: isSaved ? "star.fill" : "star")
+                    .font(.system(size: 14))
+                    .foregroundStyle(starColor)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!savedAvailable)
+            .help(savedAvailable
+                ? (isSaved ? "Remove from Saved History" : "Save to Saved History")
+                : "Saved History is unavailable")
+            .accessibilityLabel(isSaved ? "Remove from Saved History" : "Save item")
+            .accessibilityHint(savedAvailable
+                ? (isSaved
                     ? "Removes this item from Saved History without pasting it"
                     : "Saves this clipboard item to Saved History without pasting it")
-                .contextMenu { starContextMenuItems }
+                : "Saved History is currently unavailable")
+            .contextMenu {
+                if savedAvailable {
+                    starContextMenuItems
+                }
             }
         }
         .padding(.vertical, 2)
