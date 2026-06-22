@@ -148,13 +148,31 @@ final class PasteboardReader {
     }
 
     /// Read file URLs from the pasteboard (.fileURL type).
-    /// Returns an array of file URL strings, or nil if none available.
+    ///
+    /// **Returns ONLY actual `file://` URLs** — never remote http(s) URLs.
+    ///
+    /// This is the root-cause fix for the "/imgres" bug. When Safari/Chrome
+    /// copy an image from a web page, the pasteboard carries the image's
+    /// *source* URL as an `NSURL` object (e.g.
+    /// `https://www.google.com/imgres?q=...`). The previous implementation
+    /// returned every URL that `readObjects([NSURL.self])` vended, including
+    /// these remote URLs. Because `ClipboardCapturePlanner` ranks
+    /// `fileReference` at Priority 1 (above image), a browser image copy was
+    /// mis-captured as a "File reference" entry — and on paste-back,
+    /// `URL("https://www.google.com/imgres?...").path` resolves to exactly
+    /// `"/imgres"`, which is the string that leaked into target apps.
+    ///
+    /// The fix is a hard `isFileURL` gate: only genuine `file://` URLs (Finder
+    /// copies, dragged files) are treated as file references. Remote URLs
+    /// fall through to the URL/image priority logic where they belong.
     func readFileURLs() -> [String]? {
-        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [:]) as? [URL],
-              !urls.isEmpty else {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [:]) as? [URL] else {
             return nil
         }
-        return urls.map { $0.absoluteString }
+        // Filter to ACTUAL file URLs only. This strips out browser image-copy
+        // payloads whose source http(s) URL was vended as an NSURL object.
+        let fileURLs = urls.filter { $0.isFileURL }
+        return fileURLs.isEmpty ? nil : fileURLs.map(\.absoluteString)
     }
 
     /// Read RTF data from the pasteboard.

@@ -138,11 +138,24 @@ final class PasteboardWriter {
             }
         }
 
-        // Plain-text fallback: one path per line
+        // Plain-text fallback: one file PATH per line.
+        //
+        // **Defense-in-depth for the /imgres bug.** Only emit `.path` for
+        // URLs that are ACTUAL file URLs. For a remote http(s) URL,
+        // `URL.path` returns just the path component (e.g.
+        // `URL("https://www.google.com/imgres?...").path` == "/imgres"),
+        // which is the garbage string that previously leaked into target
+        // apps. If a representation somehow slipped a non-file URL in here,
+        // we refuse to coerce it to a path — we fall back to the entry's
+        // primary text or the raw URL string rather than emitting a
+        // misleading path fragment.
         let fallbackText = fileURLStrings
             .compactMap { urlStr -> String? in
                 guard let url = URL(string: urlStr) else { return urlStr }
-                return url.path
+                // Only emit .path for genuine file URLs. Non-file URLs must
+                // NOT be reduced to their path component — that is exactly
+                // how "/imgres" was born.
+                return url.isFileURL ? url.path : nil
             }
             .joined(separator: "\n")
         let text = fallbackText.isEmpty
