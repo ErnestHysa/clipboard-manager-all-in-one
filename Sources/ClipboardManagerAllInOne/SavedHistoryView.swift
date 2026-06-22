@@ -58,19 +58,16 @@ struct SavedHistoryView: View {
         self._searchText = State(initialValue: initialQuery)
     }
 
+    /// Phase 18A: filtering is delegated to the centralized `SearchService`,
+    /// shared with `SavedHistoryStore.search` and the Quick Switcher. This
+    /// replaces the local inline predicate that had drifted from the store's
+    /// (it dropped the URL/file-URL clauses) and duplicated the kind-keyword
+    /// logic that was once inverted. The kind-keyword predicate now lives in
+    /// one place — `SearchService.kindKeywords` — and cannot diverge again.
+    private let searchService = SearchService()
+
     private var filtered: [SavedHistoryEntry] {
-        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return entries }
-        let lower = trimmed.lowercased()
-        return entries.filter { e in
-            e.plainText.lowercased().contains(lower)
-                || e.previewText.lowercased().contains(lower)
-                || (e.sourceDisplayName?.lowercased().contains(lower) ?? false)
-                // Phase 13-14: image/PDF entries match kind keywords
-                || (e.blobKindRaw?.lowercased().contains(lower) ?? false)
-                || (e.blobUTI?.lowercased().contains(lower) ?? false)
-                || (e.kind == .pdf && lower.contains("pdf"))
-        }
+        searchService.filter(entries: entries, query: searchText)
     }
 
     var body: some View {
