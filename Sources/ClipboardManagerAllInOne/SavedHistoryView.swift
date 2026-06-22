@@ -69,7 +69,7 @@ struct SavedHistoryView: View {
                 // Phase 13-14: image/PDF entries match kind keywords
                 || (e.blobKindRaw?.lowercased().contains(lower) ?? false)
                 || (e.blobUTI?.lowercased().contains(lower) ?? false)
-                || (e.kind == .pdf && "pdf".contains(lower))
+                || (e.kind == .pdf && lower.contains("pdf"))
         }
     }
 
