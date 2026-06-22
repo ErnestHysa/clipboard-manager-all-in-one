@@ -91,7 +91,9 @@ final class AppCoordinator {
             .receive(on: RunLoop.main)
             .sink { [weak self] entries in
                 self?.menuBarController?.updateSessionCount(entries.count)
-                self?.clipboardMonitor?.mostRecentEntry = entries.first
+                // Keep the monitor's dedup window in sync with the session head.
+                // Stores only the content hash (Phase 19) — no payload retained.
+                self?.clipboardMonitor?.setMostRecent(forDedup: entries.first)
             }
     }
 
@@ -470,7 +472,7 @@ final class AppCoordinator {
 
     private func performClearSession() {
         sessionStore.clear()
-        clipboardMonitor?.mostRecentEntry = nil
+        clipboardMonitor?.clearMostRecentForDedup()
     }
 
     // MARK: - Saved History (Phase 6)
@@ -533,9 +535,10 @@ final class AppCoordinator {
     /// Used by the row context menu's "Delete from Current Session" item.
     func deleteEntryFromSession(_ entry: ClipboardEntry) {
         sessionStore.removeEntry(id: entry.id)
-        if let monitor = clipboardMonitor, monitor.mostRecentEntry?.id == entry.id {
-            monitor.mostRecentEntry = sessionStore.entries.first
-        }
+        // Re-seed the monitor's dedup hash from the new session head. The
+        // monitor no longer holds an entry (Phase 19), so the head's hash is
+        // the correct thing to dedup against after a deletion.
+        clipboardMonitor?.setMostRecent(forDedup: sessionStore.entries.first)
     }
 
     func showSavedHistory(query: String?) {
@@ -790,7 +793,7 @@ final class AppCoordinator {
 
         // Clear current session.
         sessionStore.clear()
-        clipboardMonitor?.mostRecentEntry = nil
+        clipboardMonitor?.clearMostRecentForDedup()
 
         // Clear saved history records (if available).
         if savedStore.isAvailable {

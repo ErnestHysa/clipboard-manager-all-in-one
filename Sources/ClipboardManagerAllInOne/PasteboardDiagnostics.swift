@@ -296,11 +296,18 @@ enum PasteboardDiagnostics {
         }()
 
         // Derive a human-readable capture candidate label
+        //
+        // **Phase 19 — dead-code purge.** Previously the planner call below
+        // omitted `imageData`/`imageUTI`, so the `case .image` arm was
+        // unreachable: an image-bearing pasteboard was mislabeled as whatever
+        // lower-priority candidate the planner fell through to. Image data is
+        // now read and passed so the label reflects the real capture decision.
         let captureCandidate: String? = {
             // Read content for planner
             let reader = PasteboardReader(pasteboard: pb)
             let fileURLs = reader.readFileURLs()
             let url = reader.readURL()
+            let image = reader.readImageData()
             let pdf = reader.readPDFData()
             let rtf = reader.readRTF()
             let html = reader.readHTML()
@@ -309,6 +316,8 @@ enum PasteboardDiagnostics {
             let candidate = ClipboardCapturePlanner.chooseCandidate(
                 fileURLs: fileURLs,
                 url: url,
+                imageData: image?.data,
+                imageUTI: image?.uti,
                 pdfData: pdf?.data,
                 rtfData: rtf,
                 htmlData: html,

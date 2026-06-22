@@ -2,7 +2,11 @@ import Foundation
 
 /// Report from a blob integrity audit comparing SwiftData saved records
 /// against files in the Blobs/ directory.
-struct BlobIntegrityReport: Equatable {
+///
+/// `Sendable` (Phase 19): all members are value types of `Sendable` elements,
+/// so the report can be handed across actor boundaries (e.g. off the main
+/// actor for a background audit) without wrapping.
+struct BlobIntegrityReport: Equatable, Sendable {
     /// Relative paths of blob files referenced by saved records.
     let referencedBlobPaths: Set<String>
     /// Relative paths of thumbnail files referenced by saved records.
@@ -25,7 +29,9 @@ struct BlobIntegrityReport: Equatable {
 }
 
 /// Result of an orphan blob cleanup operation.
-struct BlobCleanupResult: Equatable {
+///
+/// `Sendable` (Phase 19): see `BlobIntegrityReport`.
+struct BlobCleanupResult: Equatable, Sendable {
     /// Number of orphan blob files successfully deleted.
     let deletedCount: Int
     /// Total bytes freed by deleted orphan blobs.
@@ -142,11 +148,11 @@ enum BlobIntegrityAuditor {
             }
         }
 
-        // Check thumbnails for missing state (informational only, for orphan detection).
-        for path in referencedThumbnails {
-            let url = blobsDirectoryURL.appendingPathComponent(path)
-            _ = fm.fileExists(atPath: url.path)
-        }
+        // **Phase 19 — dead-code purge.** A previous loop here re-checked
+        // each referenced thumbnail's existence with `_ = fm.fileExists(...)`
+        // and discarded the result — pure dead work. Thumbnail missing-blob
+        // reporting is not wired into the report (the struct has no field for
+        // it), so the loop was removed rather than wired to an unused output.
 
         return BlobIntegrityReport(
             referencedBlobPaths: referencedBlobs,

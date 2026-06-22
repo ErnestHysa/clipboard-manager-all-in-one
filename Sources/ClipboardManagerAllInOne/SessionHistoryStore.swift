@@ -27,9 +27,39 @@ final class SessionHistoryStore: ObservableObject {
     // MARK: - Add
 
     /// Add a new entry to the front of the list.
+    ///
+    /// **Phase 19 — Historical deduplication.** Before inserting, any existing
+    /// entry with the same `contentHash` is removed from its previous position
+    /// so re-copying old content *bumps* it to the top instead of creating a
+    /// duplicate: copying A, then B, then A again yields `[A, B]`, not
+    /// `[A, B, A]`. The bumped entry uses the *new* `ClipboardEntry` (which
+    /// carries a fresh `capturedAt`), and inherits the previous entry's
+    /// `savedEntryID` so a re-copied-but-already-saved item keeps its badge.
+    ///
+    /// `contentHash` is kind-aware (it prefixes the kind), so this dedups
+    /// text/URL/file/RTF/HTML/image/PDF uniformly without cross-kind false
+    /// positives. The lookup is O(limit) over at most `limit` (≤100) rows —
+    /// negligible against the SHA-256 already paid at capture time.
+    ///
     /// Evicts the oldest entry if the limit is exceeded.
     func add(_ entry: ClipboardEntry) {
-        entries.insert(entry, at: 0)
+        // Historical dedup: drop any older entry with the same payload hash.
+        // Most re-copies hit the head (index 0); the rare deep hit is still
+        // O(limit). `contentHash` equality is exact (SHA-256 hex), so there is
+        // no risk of removing a different-but-similar entry.
+        var bumped = entry
+        var removedSavedMarker: UUID? = nil
+        for i in entries.indices where entries[i].contentHash == entry.contentHash {
+            removedSavedMarker = entries[i].savedEntryID
+            entries.remove(at: i)
+            break // contentHash is effectively unique per capture; at most one
+        }
+        // Preserve the saved badge across the bump (Phase 6 marker continuity).
+        if let saved = removedSavedMarker, bumped.savedEntryID == nil {
+            bumped.savedEntryID = saved
+        }
+
+        entries.insert(bumped, at: 0)
 
         if entries.count > limit {
             let overflow = entries.count - limit

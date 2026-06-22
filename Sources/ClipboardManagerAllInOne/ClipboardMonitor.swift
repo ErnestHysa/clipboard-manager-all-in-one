@@ -30,7 +30,6 @@ final class ClipboardMonitor {
 
     private let accessController: PasteboardAccessController
     private let normalizer = ClipboardNormalizer()
-    private let deduplicationEngine = DeduplicationEngine()
     private let settings: SettingsManager
     private let capturePolicy: CapturePolicy
 
@@ -54,8 +53,29 @@ final class ClipboardMonitor {
     /// is excluded. Useful for diagnostics and UI feedback.
     var onSkippedExcluded: ((String) -> Void)?
 
-    /// Most recent captured entry, used for deduplication.
-    var mostRecentEntry: ClipboardEntry?
+    /// The content hash of the most recently captured entry, used only for
+    /// sequential deduplication.
+    ///
+    /// **Phase 19 — memory polish.** Previously this was a full
+    /// `ClipboardEntry?`, which pinned up to 25 MB of image/PDF payload bytes
+    /// (`ClipboardEntry.items[*].representations[*].storage == .data(...)`) in
+    /// memory for the monitor's lifetime. The monitor only ever reads the
+    /// entry's `contentHash` (see `DeduplicationEngine.isDuplicate`), so a
+    /// 64-char hex string is sufficient and lets the heavy `Data` be released
+    /// the moment the entry is handed to the store and displayed.
+    private(set) var lastCaptureHash: String?
+
+    /// Backstop setter used by `AppCoordinator` to keep the dedup window in
+    /// sync with the session head (e.g. after a clear or a row deletion).
+    /// Accepts an entry but stores only its hash — never the payload.
+    func setMostRecent(forDedup entry: ClipboardEntry?) {
+        lastCaptureHash = entry?.contentHash
+    }
+
+    /// Clears the dedup hash (e.g. on session clear / Clear All Data).
+    func clearMostRecentForDedup() {
+        lastCaptureHash = nil
+    }
 
     init(
         accessController: PasteboardAccessController = PasteboardAccessController(),
@@ -196,12 +216,14 @@ final class ClipboardMonitor {
         let entry = readEntry(source: source, markers: markers)
         guard let entry else { return }
 
-        // Deduplicate against most recent entry
-        if deduplicationEngine.isDuplicate(hash: entry.contentHash, recentEntry: mostRecentEntry) {
+        // Deduplicate against the most recent capture by content hash only.
+        // `lastCaptureHash` is a 64-char string, so no payload bytes are
+        // retained here even for 25 MB image/PDF entries (Phase 19).
+        if lastCaptureHash == entry.contentHash {
             return
         }
 
-        mostRecentEntry = entry
+        lastCaptureHash = entry.contentHash
         onCapture?(entry)
     }
 
