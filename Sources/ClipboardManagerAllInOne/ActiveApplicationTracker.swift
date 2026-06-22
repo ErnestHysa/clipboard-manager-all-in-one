@@ -59,22 +59,14 @@ final class ActiveApplicationTracker {
 
     // MARK: - Internal
 
-    private func handleActivation(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
-                as? NSRunningApplication else { return }
-
-        if app.processIdentifier == ownPID {
-            return
-        }
-
-        lastExternalApp = ActiveApp(
-            bundleIdentifier: app.bundleIdentifier,
-            localizedName: app.localizedName,
-            processIdentifier: app.processIdentifier
-        )
-    }
-
     /// Called from the notification observer with already-extracted primitives.
+    ///
+    /// **Phase 19 — dead-code purge.** The old `handleActivation(_:)`
+    /// overload (which took a raw `Notification` and duplicated this logic) was
+    /// unreachable: the observer closure extracts `NSRunningApplication`
+    /// primitives up front and calls this method directly, so the
+    /// `Notification`-flavored entry point was never invoked. It has been
+    /// removed; this is the sole activation entry point.
     private func recordActivation(pid: pid_t, bundleId: String?, name: String?) {
         if pid == ownPID { return }
 
