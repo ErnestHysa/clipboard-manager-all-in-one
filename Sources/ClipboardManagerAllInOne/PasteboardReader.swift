@@ -293,6 +293,59 @@ final class PasteboardReader {
         return nil
     }
 
+    // MARK: - Pasteboard Surgical Strike (Filter-at-Source diagnostics)
+
+    /// **Pasteboard Surgical Strike — reader-side purge diagnostics.**
+    ///
+    /// The writer's purge constructs a sterile image pasteback item that
+    /// declares only image UTIs. This reader helper is the observational
+    /// counterpart: it classifies the *current* pasteboard as either
+    /// image-sterile (carries only image UTIs) or polluted (carries
+    /// distractor UTIs — text/URL/HTML — alongside image types).
+    ///
+    /// This is what the forensic audit and the test suite use to PROVE the
+    /// purge worked end-to-end: after an image write-back, every UTI on the
+    /// pasteboard must be an image UTI. If even one distractor is present,
+    /// the pasteback is not sterile and target apps could still collapse it
+    /// down to text.
+    ///
+    /// Returns nil if the pasteboard carries no image type at all (i.e. the
+    /// question "is this image pasteback sterile?" is meaningless for a
+    /// non-image pasteboard).
+    static let surgicalPurgeBlockedUTIs: Set<String> = [
+        "public.utf8-plain-text",
+        "NSStringPboardType",
+        "public.text",
+        "public.url",
+        "public.url-name",
+        "public.file-url",
+        NSPasteboard.PasteboardType.URL.rawValue,
+        NSPasteboard.PasteboardType.string.rawValue,
+        "public.html",
+        "public.rtf",
+        NSPasteboard.PasteboardType.html.rawValue,
+        NSPasteboard.PasteboardType.rtf.rawValue
+    ]
+
+    /// Classify the pasteboard against the Surgical Purge contract.
+    ///
+    /// - Returns: A `PasteboardSterilityReport` describing whether the
+    ///   pasteboard is image-sterile and enumerating any distractor UTIs
+    ///   that survived. Returns a report with `hasImageType == false` when
+    ///   the pasteboard has no image type at all.
+    func sterilityReport() -> PasteboardSterilityReport {
+        let rawTypes = Set((pasteboard.types ?? []).map { $0.rawValue })
+        let imageTypes = rawTypes.intersection(PasteboardReader.knownImageUTIs)
+        let distractors = rawTypes.intersection(Self.surgicalPurgeBlockedUTIs)
+
+        return PasteboardSterilityReport(
+            hasImageType: !imageTypes.isEmpty,
+            imageTypes: imageTypes.sorted(),
+            distractorTypes: distractors.sorted(),
+            isImageSterile: !imageTypes.isEmpty && distractors.isEmpty
+        )
+    }
+
     /// Parse a valid http/https URL from a plain text string.
     /// Does not make network requests. Only validates the prefix.
     /// Non-isolated: pure string function, no AppKit dependencies.
@@ -348,4 +401,28 @@ struct ImageReadResult: Sendable {
 struct PDFReadResult: Sendable {
     let data: Data
     let pasteboardType: String
+}
+
+/// **Pasteboard Surgical Strike — sterility classification result.**
+///
+/// Produced by `PasteboardReader.sterilityReport()`. Captures whether the
+/// pasteboard, after an image write-back, carries ONLY image UTIs (sterile)
+/// or whether any "distractor" UTIs (text/URL/HTML) survived alongside the
+/// image types (polluted). This is the executable proof of the
+/// Filter-at-Source strategy: an image-sterile pasteboard physically cannot
+/// be collapsed down to the stale browser "/imgres" text because no text UTI
+/// is offered to the system.
+struct PasteboardSterilityReport: Sendable, Equatable {
+    /// True if the pasteboard declares at least one known image UTI.
+    let hasImageType: Bool
+    /// The image UTIs present on the pasteboard (e.g. `public.tiff`).
+    let imageTypes: [String]
+    /// Distractor UTIs present alongside the image types, if any. An empty
+    /// list combined with `hasImageType == true` means the pasteboard is
+    /// image-sterile.
+    let distractorTypes: [String]
+    /// The contract verdict: the pasteboard carries image bytes AND carries
+    /// no distractor UTIs. Target apps receiving this pasteboard have no
+    /// text/URL slot to resolve and must pull the image promise.
+    let isImageSterile: Bool
 }

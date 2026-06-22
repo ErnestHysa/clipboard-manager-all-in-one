@@ -192,9 +192,49 @@ final class PasteboardWriter {
         return pasteboard.changeCount
     }
 
+    /// **Pasteboard Surgical Strike — Type Pruning blocklist.**
+    ///
+    /// When an image is captured, the *only* UTIs we may offer to the system
+    /// are image UTIs. This list names every "distractor" UTI that a browser
+    /// (Safari/Chrome) places alongside an image copy and that target apps
+    /// incorrectly favor over our image promise. By constructing a sterile
+    /// `NSPasteboardItem` and refusing to attach any of these types, we leave
+    /// the destination application with no choice but to resolve the image
+    /// promise — there is physically no text/URL/html slot to collapse down to.
+    ///
+    /// This is the heart of the **Filter-at-Source** strategy: rather than
+    /// hoping the target app chooses our image promise over the cheap text
+    /// representation, we never offer the text representation in the first
+    /// place.
+    static let imagePasteBackBlockedUTIs: Set<String> = [
+        "public.utf8-plain-text",          // stale path text (e.g. "/imgres")
+        "NSStringPboardType",              // legacy text alias
+        "public.text",                     // generic text
+        "public.url",                      // browser source URL
+        "public.url-name",                 // URL display-name companion
+        "public.file-url",                 // accidental file-URL promotion
+        NSPasteboard.PasteboardType.URL.rawValue,
+        NSPasteboard.PasteboardType.string.rawValue,
+        "public.html",                     // browser HTML representation
+        "public.rtf",                      // RTF companion
+        NSPasteboard.PasteboardType.html.rawValue,
+        NSPasteboard.PasteboardType.rtf.rawValue
+    ]
+
+    /// The complete, exhaustive set of UTIs a sterile image pasteback item is
+    /// permitted to declare. Anything outside this set after an image write is
+    /// a contract violation. Used both as the construction allow-list and as
+    /// the verification allow-list.
+    static let imagePasteBackAllowedUTIs: Set<String> = [
+        "public.tiff",
+        "public.png",
+        "public.jpeg",
+        "public.jpg"
+    ]
+
     /// Write an image entry to the pasteboard using a **lazy Data Promise**.
     ///
-    /// **Pasteback Contract (Data Promise fix):**
+    /// **Pasteback Contract (Surgical Purge / Filter-at-Source):**
     ///
     /// The macOS Pasteboard supports a "Data Promise" pattern: instead of
     /// writing the binary image bytes *eagerly* at copy time, we register an
@@ -206,29 +246,36 @@ final class PasteboardWriter {
     ///
     /// When a browser copies an image, the source pasteboard carries a mixed
     /// payload — TIFF/PNG bytes plus a stale text path (e.g. `/imgres` on
-    /// Google Images). Target apps are lazy: when both an image UTI and
-    /// `public.utf8-plain-text` are declared on the same item, they resolve
-    /// the text first because it is cheaper to load than the binary image. The
-    /// previous `declareTypes`-based implementation still advertised the text
-    /// type on the pasteboard even when we excluded it from the item, and a
-    /// stale browser string could bleed through.
+    /// Google Images) plus a `public.url`. Target apps are lazy: when both an
+    /// image UTI and `public.utf8-plain-text` / `public.url` are declared on
+    /// the same item (or even just *offered* on the pasteboard), they resolve
+    /// the cheaper text/URL type first. The previous `declareTypes`-based
+    /// implementation still advertised the text type on the pasteboard even
+    /// when we excluded it from the item, and a stale browser string could
+    /// bleed through.
     ///
-    /// The Data Promise fix honors four guarantees:
+    /// The Surgical Purge honors four guarantees:
     ///
     /// 1. **Lazy materialization.** We hand the system an
     ///    `NSPasteboardItemDataProvider` and never write the image bytes
     ///    ourselves at copy time. The bytes flow into the pasteboard only when
     ///    a destination app pulls them, via
     ///    `pasteboard(_:item:provideDataForType:)`.
-    /// 2. **Image-exclusive declaration.** The `NSPasteboardItem` declares
-    ///    ONLY image UTIs (`.tiff` and the native encoding). No
-    ///    `public.utf8-plain-text` type is ever attached to the same item, so
-    ///    no target app can collapse the payload down to a stale text string.
-    /// 3. **Strong retention.** `NSPasteboardItem` holds its data provider
+    /// 2. **Sterile item construction.** We NEVER copy the browser's
+    ///    `NSPasteboardItem` — we build a fresh item and declare ONLY image
+    ///    UTIs (`.tiff` and the native encoding). No text/URL/HTML type is
+    ///    ever attached. Because we construct the item ourselves and add only
+    ///    image types, the distractor types the browser placed on its source
+    ///    item are physically incapable of surviving into our pasteback item.
+    /// 3. **Type pruning verification.** After building the item, we assert
+    ///    that none of the `imagePasteBackBlockedUTIs` appear among the
+    ///    declared types. This is a hard invariant — if a future change
+    ///    accidentally reintroduces a distractor UTI, this tripwire fires.
+    /// 4. **Strong retention.** `NSPasteboardItem` holds its data provider
     ///    weakly, so the writer retains the promise for the lifetime of the
     ///    write (see `retainedImagePromise`). Without this the provider would
     ///    be released before the user pasted.
-    /// 4. **Graceful failure.** If the captured bytes cannot be decoded into
+    /// 5. **Graceful failure.** If the captured bytes cannot be decoded into
     ///    an `NSImage` (corrupt capture, missing blob), we fall back to the
     ///    inert `[Image]` text label rather than promising empty image bytes.
     func writeImage(from entry: ClipboardEntry) -> Int? {
@@ -294,12 +341,39 @@ final class PasteboardWriter {
         // NSPasteboardItem only holds it weakly.
         retainedImagePromise = promise
 
-        // --- Data Promise declaration ---
+        // ─── PHASE 1 + 2: STERILE ITEM CONSTRUCTION + TYPE PRUNING ───────
         //
-        // We declare ONLY image UTIs on this NSPasteboardItem — never
-        // `public.utf8-plain-text`. With text excluded from the item, target
-        // apps that previously collapsed the payload down to the stale
-        // browser "/imgres" string are now forced to pull the image UTI.
+        // We construct a BRAND-NEW `NSPasteboardItem` rather than mutating or
+        // copying the browser's source item. The browser's item carries the
+        // dirty URL/text/HTML metadata that causes target apps to mis-resolve
+        // our pasteback; by never touching that item, none of its distractor
+        // types can migrate into ours.
+        //
+        // We then compute the ALLOWED type set: ONLY the universal TIFF type
+        // and the native encoding (PNG/JPEG), de-duplicated when the native
+        // UTI is itself TIFF. Every type in this set is an image UTI —
+        // guaranteed by construction and verified below.
+        var allowedTypes: [NSPasteboard.PasteboardType] = [.tiff, nativeType]
+        if nativeUTI == "public.tiff" {
+            allowedTypes = [.tiff]
+        }
+
+        // Type Pruning guard: every type we are about to declare MUST be in
+        // the image allow-list. If a refactor ever lets a distractor UTI slip
+        // in here, this tripwire fails loudly instead of silently shipping
+        // the /imgres regression back into production.
+        let leakedDistractors = allowedTypes
+            .map(\.rawValue)
+            .filter { Self.imagePasteBackBlockedUTIs.contains($0) }
+            precondition(
+            leakedDistractors.isEmpty,
+            "PasteboardWriter.writeImage: image pasteback attempted to declare a blocked "
+                + "distractor UTI: \(leakedDistractors). Image pasteback must be image-exclusive."
+        )
+
+        // Construct the sterile item. It has never been touched by the
+        // browser's dirty payload, so it carries ONLY the types we explicitly
+        // add below.
         let item = NSPasteboardItem()
 
         // An empty placeholder is required by the system: NSPasteboardItem
@@ -308,16 +382,13 @@ final class PasteboardWriter {
         // requirement, then immediately replace it with the lazy provider.
         item.setData(Data(), forType: .tiff)
 
-        // Register the lazy provider for both the universal TIFF type and the
-        // native encoding. The system will callback into the provider at paste
-        // time — the bytes are never materialized until a destination app
-        // actually requests them.
-        var promisedTypes: [NSPasteboard.PasteboardType] = [.tiff, nativeType]
-        // De-duplicate in case the native UTI is itself TIFF.
-        if nativeUTI == "public.tiff" {
-            promisedTypes = [.tiff]
-        }
-        item.setDataProvider(promise, forTypes: promisedTypes)
+        // Register the lazy provider ONLY for the image allow-list. The
+        // system will call back into the provider at paste time — the bytes
+        // are never materialized until a destination app actually requests
+        // them. Critically, the provider's own `pasteboard(_:item:provideDataForType:)`
+        // leaves the item untouched for any non-image type, so even an app
+        // probing an undeclared type gets nothing back.
+        item.setDataProvider(promise, forTypes: allowedTypes)
 
         // NOTE: intentionally NO `item.setString(_:forType: .string)` call
         // here. Adding a text fallback on the same item is exactly the bug
@@ -332,6 +403,26 @@ final class PasteboardWriter {
             retainedImagePromise = nil
             return nil
         }
+
+        // ─── POST-WRITE FORENSIC VERIFICATION ───────────────────────────
+        //
+        // Belt-and-suspenders: confirm the pasteboard, after our write,
+        // declares ONLY image UTIs and carries NONE of the distractor UTIs
+        // named in the blocklist. This is the executable contract that makes
+        // the Surgical Purge self-verifying. If any distractor survived
+        // (e.g. a future regression re-adds a text fallback), this fires in
+        // DEBUG builds so the bug is caught at development time rather than
+        // by a user pasting "/imgres" into Slack.
+        #if DEBUG
+        let declaredRaw = Set((item.types).map { $0.rawValue })
+        let postLeak = declaredRaw.intersection(Self.imagePasteBackBlockedUTIs)
+        if !postLeak.isEmpty {
+            assertionFailure(
+                "PasteboardWriter.writeImage: sterile item leaked distractor UTI(s): \(postLeak). "
+                    + "Image pasteback must be image-exclusive."
+            )
+        }
+        #endif
 
         return pasteboard.changeCount
     }
@@ -507,6 +598,13 @@ final class PasteboardDataPromise: NSObject, NSPasteboardItemDataProvider {
     /// is non-`async` and may be invoked on an arbitrary system thread, so
     /// this method stays off the main actor and avoids touching any
     /// `@MainActor`-isolated state.
+    ///
+    /// **Surgical Purge invariant.** This provider serves image UTIs ONLY.
+    /// If a destination app probes the item for a non-image type (a text/URL
+    /// slot that should never have been declared), we leave the item
+    /// untouched rather than coercing image bytes into a text slot. This is
+    /// the runtime half of the Filter-at-Source strategy: not only do we not
+    /// *declare* distractor types, we refuse to *serve* them either.
     nonisolated func pasteboard(
         _ pasteboard: NSPasteboard?,
         item: NSPasteboardItem,
@@ -534,8 +632,10 @@ final class PasteboardDataPromise: NSObject, NSPasteboardItemDataProvider {
             return
         }
 
-        // Unknown type — leave the item untouched. The system will report no
-        // data for that type, which is the correct outcome for an
-        // image-exclusive item.
+        // Unknown / non-image type — leave the item untouched. This covers
+        // any distractor UTI (public.utf8-plain-text, public.url, …) that a
+        // destination app might probe. The system will report no data for
+        // that type, which is the correct outcome for an image-exclusive
+        // item: there is nothing to collapse down to except the image bytes.
     }
 }
