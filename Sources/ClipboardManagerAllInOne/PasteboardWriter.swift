@@ -10,9 +10,28 @@ final class PasteboardWriter {
 
     private let pasteboard: NSPasteboard
 
+    /// Strongly-retained image data promise for the most recent image write.
+    ///
+    /// `NSPasteboardItem` only holds a **weak** reference to its data
+    /// provider. If we let the promise fall out of scope, the provider would
+    /// be deallocated before the destination app issued its lazy read request,
+    /// and the user's paste would silently produce empty bytes. We retain the
+    /// last promise here for the lifetime of the write, replacing it on each
+    /// new image write so the previous one can be released.
+    private var retainedImagePromise: PasteboardDataPromise?
+
     init(pasteboard: NSPasteboard = .general) {
         self.pasteboard = pasteboard
     }
+
+    #if DEBUG
+    /// Test-only accessor for the retained image data promise. Production
+    /// code never needs to touch this; tests use it to drive the provider
+    /// callback manually and assert lazy materialization behavior.
+    var retainedImagePromiseForTesting: PasteboardDataPromise? {
+        retainedImagePromise
+    }
+    #endif
 
     /// Write content from an entry to the pasteboard, choosing the right
     /// types based on the entry's item kind. Clears the pasteboard first.
@@ -173,38 +192,45 @@ final class PasteboardWriter {
         return pasteboard.changeCount
     }
 
-    /// Write an image entry to the pasteboard using an **image-first** strategy.
+    /// Write an image entry to the pasteboard using a **lazy Data Promise**.
     ///
-    /// **Pasteback Contract (pasteback-protocol fix):**
+    /// **Pasteback Contract (Data Promise fix):**
     ///
-    /// The macOS Pasteboard is a "Data Promise" system. When the destination
-    /// app receives a paste operation, it inspects the declared types and picks
-    /// the most preferred representation it understands. Critically, if both an
-    /// image type AND `public.utf8-plain-text` are declared on the same item,
-    /// *most* target apps (Slack, Notes, Pages, Mail) resolve the text type
-    /// before the image type. The previous implementation wrote a `[Image]`
-    /// text fallback alongside the image bytes — so pasteback into those apps
-    /// silently dropped the image and pasted the inert label instead of the
-    /// bytes the user expected.
+    /// The macOS Pasteboard supports a "Data Promise" pattern: instead of
+    /// writing the binary image bytes *eagerly* at copy time, we register an
+    /// `NSPasteboardItemDataProvider`. The bytes are only materialized at the
+    /// exact moment a destination app issues a Cmd+V and asks the system for
+    /// the image.
     ///
-    /// The fix honors three guarantees:
+    /// Why this matters for the `/imgres` regression:
     ///
-    /// 1. **Type Ordering — image-exclusive declaration.** We declare ONLY
-    ///    image UTIs in a single `declareTypes` call. `public.utf8-plain-text`
-    ///    is never added to the same item, so no target app can collapse the
-    ///    payload down to the text representation.
-    /// 2. **Explicit Data Buffer.** We write `NSImage.tiffRepresentation`
-    ///    (the universal macOS image interchange format) directly as the
-    ///    primary buffer, with the native UTI (PNG/JPEG) as a secondary
-    ///    representation for fidelity. The image is the *only* payload.
-    /// 3. **Graceful failure.** If `tiffRepresentation` is nil (corrupt or
-    ///    unreadable source data), we fall back to the `[Image]` text label
-    ///    rather than silently dropping the entry — but only in that error
-    ///    path, never as a companion to real image bytes.
+    /// When a browser copies an image, the source pasteboard carries a mixed
+    /// payload — TIFF/PNG bytes plus a stale text path (e.g. `/imgres` on
+    /// Google Images). Target apps are lazy: when both an image UTI and
+    /// `public.utf8-plain-text` are declared on the same item, they resolve
+    /// the text first because it is cheaper to load than the binary image. The
+    /// previous `declareTypes`-based implementation still advertised the text
+    /// type on the pasteboard even when we excluded it from the item, and a
+    /// stale browser string could bleed through.
     ///
-    /// The net effect: target apps always receive binary image data they can
-    /// render, and the stale browser `/imgres` text or the `[Image]` label can
-    /// never bleed through as the primary pasteable payload.
+    /// The Data Promise fix honors four guarantees:
+    ///
+    /// 1. **Lazy materialization.** We hand the system an
+    ///    `NSPasteboardItemDataProvider` and never write the image bytes
+    ///    ourselves at copy time. The bytes flow into the pasteboard only when
+    ///    a destination app pulls them, via
+    ///    `pasteboard(_:item:provideDataForType:)`.
+    /// 2. **Image-exclusive declaration.** The `NSPasteboardItem` declares
+    ///    ONLY image UTIs (`.tiff` and the native encoding). No
+    ///    `public.utf8-plain-text` type is ever attached to the same item, so
+    ///    no target app can collapse the payload down to a stale text string.
+    /// 3. **Strong retention.** `NSPasteboardItem` holds its data provider
+    ///    weakly, so the writer retains the promise for the lifetime of the
+    ///    write (see `retainedImagePromise`). Without this the provider would
+    ///    be released before the user pasted.
+    /// 4. **Graceful failure.** If the captured bytes cannot be decoded into
+    ///    an `NSImage` (corrupt capture, missing blob), we fall back to the
+    ///    inert `[Image]` text label rather than promising empty image bytes.
     func writeImage(from entry: ClipboardEntry) -> Int? {
         // Extract image data from the payload stored in the representation
         guard let primaryItem = entry.items.first else { return nil }
@@ -231,10 +257,10 @@ final class PasteboardWriter {
         }
 
         // Decode the captured bytes into an NSImage so we can produce the
-        // universal TIFF representation. If the source data is corrupt or
-        // unreadable, we cannot satisfy the image-promise contract — fall
-        // back to the text label rather than writing empty/invalid image
-        // bytes to the pasteboard.
+        // universal TIFF representation at materialization time. If the source
+        // data is corrupt or unreadable, we cannot satisfy the image-promise
+        // contract — fall back to the text label rather than promising empty
+        // image bytes.
         guard let image = NSImage(data: payload.originalData),
               let tiffData = image.tiffRepresentation,
               !tiffData.isEmpty else {
@@ -253,45 +279,59 @@ final class PasteboardWriter {
         // path. clearContents() guarantees a clean slate.
         pasteboard.clearContents()
 
-        // --- Image-first declaration ---
-        //
-        // declareTypes establishes the canonical type ordering for the whole
-        // pasteboard. We declare ONLY image UTIs here — never
-        // `public.utf8-plain-text`. This is the single most important line of
-        // the pasteback-protocol fix: with text excluded from the declaration,
-        // Slack/Notes/Pages cannot collapse the payload down to a string and
-        // are forced to read the image bytes.
-        //
-        // TIFF is declared first because it is the universal macOS image
-        // interchange format that every image-aware app understands. If the
-        // native UTI differs (PNG/JPEG), it is appended as a secondary type
-        // to preserve fidelity for apps that prefer the original encoding.
+        // Build the lazy Data Promise. The provider holds the TIFF bytes
+        // (universal macOS image interchange format) and the native encoding
+        // (PNG/JPEG) and serves whichever UTI the destination app requests.
+        // Critically, the promise holds a captured closure that computes the
+        // data once, so even repeated lazy reads for `.tiff` and the native
+        // type resolve to the same materialized payload.
         let nativeUTI = payload.preferredUTI
         let nativeType = NSPasteboard.PasteboardType(rawValue: nativeUTI)
 
-        var declaredTypes: [NSPasteboard.PasteboardType] = [.tiff]
-        if nativeUTI != "public.tiff" {
-            declaredTypes.append(nativeType)
+        let promise = PasteboardDataPromise(tiffData: tiffData, nativeData: payload.originalData, nativeUTI: nativeUTI)
+
+        // Retain the promise for the lifetime of the write — the
+        // NSPasteboardItem only holds it weakly.
+        retainedImagePromise = promise
+
+        // --- Data Promise declaration ---
+        //
+        // We declare ONLY image UTIs on this NSPasteboardItem — never
+        // `public.utf8-plain-text`. With text excluded from the item, target
+        // apps that previously collapsed the payload down to the stale
+        // browser "/imgres" string are now forced to pull the image UTI.
+        let item = NSPasteboardItem()
+
+        // An empty placeholder is required by the system: NSPasteboardItem
+        // refuses to register a data provider for a type unless some data has
+        // been set for it first. We set an empty TIFF buffer to satisfy that
+        // requirement, then immediately replace it with the lazy provider.
+        item.setData(Data(), forType: .tiff)
+
+        // Register the lazy provider for both the universal TIFF type and the
+        // native encoding. The system will callback into the provider at paste
+        // time — the bytes are never materialized until a destination app
+        // actually requests them.
+        var promisedTypes: [NSPasteboard.PasteboardType] = [.tiff, nativeType]
+        // De-duplicate in case the native UTI is itself TIFF.
+        if nativeUTI == "public.tiff" {
+            promisedTypes = [.tiff]
         }
+        item.setDataProvider(promise, forTypes: promisedTypes)
 
-        pasteboard.declareTypes(declaredTypes, owner: nil)
+        // NOTE: intentionally NO `item.setString(_:forType: .string)` call
+        // here. Adding a text fallback on the same item is exactly the bug
+        // that caused pasteback to render as "/imgres" or "[Image]" in
+        // Slack/Notes — target apps prefer text over image when both are
+        // declared on an item. Image entries are image-exclusive.
 
-        // Primary buffer: TIFF (universal). This is the representation that
-        // NSImage-aware target apps read back when they receive the paste.
-        pasteboard.setData(tiffData, forType: .tiff)
-
-        // Secondary buffer: native encoding (PNG/JPEG) for fidelity. Apps
-        // that prefer the original encoding can read this instead. We only
-        // write it when it differs from the TIFF we already wrote.
-        if nativeUTI != "public.tiff" {
-            pasteboard.setData(payload.originalData, forType: nativeType)
+        // Hand the item to the pasteboard. The system now owns the lazy
+        // promise relationship; bytes flow only when a destination app pulls.
+        let didWrite = pasteboard.writeObjects([item])
+        guard didWrite else {
+            retainedImagePromise = nil
+            return nil
         }
-
-        // NOTE: intentionally NO `setString(_:forType: .string)` call here.
-        // Adding a text fallback in the same pasteboard session is exactly
-        // the bug that caused pasteback to render as "/imgres" or "[Image]"
-        // in Slack/Notes — target apps prefer text over image when both are
-        // declared. Image entries are image-exclusive.
 
         return pasteboard.changeCount
     }
@@ -416,5 +456,86 @@ final class PasteboardWriter {
             }
         }
         return nil
+    }
+}
+
+// MARK: - PasteboardDataPromise
+
+/// A lazy `NSPasteboardItemDataProvider` that materializes image bytes only
+/// when a destination app actually requests them.
+///
+/// This is the core of the "Data Promise" pasteback fix. Instead of writing
+/// the binary image data *eagerly* at copy time (which lets lazy target apps
+/// prefer the cheaper `/imgres` text representation), we register this
+/// provider with an `NSPasteboardItem`. The bytes flow into the pasteboard
+/// only when the destination app issues a Cmd+V and the system calls back to
+/// `pasteboard(_:item:provideDataForType:)`.
+///
+/// **Lifetime note.** `NSPasteboardItem` only holds a **weak** reference to
+/// its data provider. The owner of the pasteboard write (typically
+/// `PasteboardWriter`) must retain this object strongly for the lifetime of
+/// the write, otherwise the provider will be deallocated before the user
+/// pastes and the destination will receive empty bytes.
+final class PasteboardDataPromise: NSObject, NSPasteboardItemDataProvider {
+
+    /// The universal macOS image interchange representation, lazily served to
+    /// any app that asks for `public.tiff`.
+    private let tiffData: Data
+
+    /// The native encoding (PNG/JPEG) for fidelity, lazily served to apps
+    /// that prefer the original UTI.
+    private let nativeData: Data
+
+    /// The native UTI (e.g. `public.png`, `public.tiff`). When this equals
+    /// `public.tiff`, the native and TIFF buffers are identical and we serve
+    /// the same bytes for both.
+    private let nativeUTI: String
+
+    init(tiffData: Data, nativeData: Data, nativeUTI: String) {
+        self.tiffData = tiffData
+        self.nativeData = nativeData
+        self.nativeUTI = nativeUTI
+    }
+
+    // MARK: - NSPasteboardItemDataProvider
+
+    /// Called by the system when a destination app asks for `type`. We write
+    /// the matching image bytes back onto the item — this is the single
+    /// moment the binary payload is materialized.
+    ///
+    /// `NSPasteboardItemDataProvider` is an `@objc` protocol whose callback
+    /// is non-`async` and may be invoked on an arbitrary system thread, so
+    /// this method stays off the main actor and avoids touching any
+    /// `@MainActor`-isolated state.
+    nonisolated func pasteboard(
+        _ pasteboard: NSPasteboard?,
+        item: NSPasteboardItem,
+        provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        let raw = type.rawValue
+
+        if raw == NSPasteboard.PasteboardType.tiff.rawValue {
+            // Universal macOS image interchange format — every image-aware
+            // app reads this. We always have TIFF bytes on hand because the
+            // writer decodes the source image into a TIFF at write time.
+            item.setData(tiffData, forType: .tiff)
+            return
+        }
+
+        if raw == nativeUTI {
+            // Native encoding (PNG/JPEG) requested. If the native UTI is
+            // itself TIFF, serve the TIFF buffer; otherwise serve the
+            // original captured bytes.
+            if nativeUTI == "public.tiff" {
+                item.setData(tiffData, forType: type)
+            } else {
+                item.setData(nativeData, forType: type)
+            }
+            return
+        }
+
+        // Unknown type — leave the item untouched. The system will report no
+        // data for that type, which is the correct outcome for an
+        // image-exclusive item.
     }
 }

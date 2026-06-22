@@ -358,4 +358,156 @@ final class PasteboardWriterTests: XCTestCase {
         XCTAssertFalse(pb.canReadObject(forClasses: [NSImage.self], options: nil),
                        "Text entry must not be advertised as an image")
     }
+
+    // MARK: - MANDATORY: Data Provider (lazy Data Promise) contract
+
+    /// **Phase 2 core test.** Verifies that an image write registers an
+    /// `NSPasteboardItem` whose data is served by a
+    /// `NSPasteboardItemDataProvider`, and that manually triggering the
+    /// provider callback for `.tiff` materializes the real TIFF bytes.
+    ///
+    /// This pins the lazy "Data Promise" behavior: the bytes are NOT written
+    /// eagerly by the writer; they are produced only when the provider is
+    /// asked (which is exactly what the system does on behalf of a target
+    /// app when the user pastes).
+    func testImageWrite_registersDataProvider_andServesTIFFOnCallback() {
+        let pb = makePasteboard()
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        let pngData = makePNGData(width: 24, height: 16)
+        let entry = makeImageEntry(data: pngData, uti: "public.png")
+        _ = writer.write(from: entry)
+
+        // The writer must retain a PasteboardDataPromise for the write.
+        // (NSPasteboardItem holds it only weakly.)
+        let promise = writer.retainedImagePromiseForTesting
+        XCTAssertNotNil(promise,
+                        "Writer must retain the data provider for the lifetime of the write")
+
+        // Grab the item the writer registered and manually drive the
+        // callback the way NSPasteboard does on behalf of a target app.
+        let item = pb.pasteboardItems?.first
+        XCTAssertNotNil(item, "An NSPasteboardItem must be registered after image write")
+
+        let tempPB = makePasteboard()
+        let sink = NSPasteboardItem()
+
+        promise!.pasteboard(tempPB, item: sink, provideDataForType: .tiff)
+
+        let served = sink.data(forType: .tiff)
+        XCTAssertNotNil(served, "Provider must materialize TIFF bytes on callback")
+        XCTAssertFalse(served!.isEmpty,
+                       "Materialized TIFF bytes must be non-empty")
+
+        // The served bytes must be a real, renderable image — proving the
+        // lazy data promise resolves to valid binary image data, not a stub.
+        let servedImage = NSImage(data: served!)
+        XCTAssertNotNil(servedImage,
+                        "Materialized TIFF must decode back into an NSImage")
+    }
+
+    /// The provider must serve the **native** encoding (PNG/JPEG) when asked
+    /// for the native UTI — not the TIFF buffer. This preserves fidelity for
+    /// apps that prefer the original encoding.
+    func testDataProvider_servesNativeEncodingOnCallback() {
+        let pb = makePasteboard()
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        let pngData = makePNGData(width: 12, height: 12)
+        let entry = makeImageEntry(data: pngData, uti: "public.png")
+        _ = writer.write(from: entry)
+
+        guard let promise = writer.retainedImagePromiseForTesting else {
+            XCTFail("Provider must be retained")
+            return
+        }
+
+        let sink = NSPasteboardItem()
+        let pngType = NSPasteboard.PasteboardType(rawValue: "public.png")
+        promise.pasteboard(makePasteboard(), item: sink, provideDataForType: pngType)
+
+        let served = sink.data(forType: pngType)
+        XCTAssertNotNil(served, "Provider must serve the native PNG bytes on callback")
+        // The native bytes served must be the original captured PNG, not a
+        // re-encoded TIFF — verify by checking it round-trips as PNG and
+        // matches the captured data.
+        XCTAssertEqual(served, pngData,
+                       "Native encoding served by the provider must equal the captured bytes")
+    }
+
+    /// **The "/imgres" regression test, Data Promise edition.**
+    ///
+    /// Simulates a browser source pasteboard already polluted with the stale
+    /// "/imgres" text, then performs our image write. Asserts:
+    /// 1. The pasteboard does NOT contain "/imgres" after our write.
+    /// 2. The pasteboard does NOT declare `public.utf8-plain-text` at all —
+    ///    the lazy data promise item is image-exclusive.
+    /// 3. The image remains readable as an NSImage through the lazy provider.
+    func testImageWrite_imgresStringNotPresentAfterDataPromiseWrite() {
+        let pb = makePasteboard()
+        // Simulate the browser's stale source payload already on the pasteboard.
+        pb.setString("/imgres", forType: .string)
+        XCTAssertEqual(pb.string(forType: .string), "/imgres",
+                       "Sanity: stale browser text is on the source pasteboard")
+
+        let writer = PasteboardWriter(pasteboard: pb)
+        let entry = makeImageEntry(data: makePNGData(width: 20, height: 20), uti: "public.png")
+        _ = writer.write(from: entry)
+
+        // (1) The "/imgres" string must be gone — cleared and NOT re-added.
+        XCTAssertNotEqual(pb.string(forType: .string), "/imgres",
+                          "Stale browser /imgres text must not survive image pasteback")
+
+        // (2) No text type at all — the data promise item is image-exclusive.
+        XCTAssertNil(pb.string(forType: .string),
+                     "Image pasteback must not declare any text type at all")
+        XCTAssertFalse((pb.types ?? []).contains(.string),
+                       "No public.utf8-plain-text type may be declared")
+
+        // (3) The image is still readable as an NSImage via the lazy provider.
+        XCTAssertTrue(pb.canReadObject(forClasses: [NSImage.self], options: nil),
+                      "Image must remain readable as NSImage through the data promise")
+    }
+
+    /// Round-trip through the lazy provider: readObjects for NSImage must
+    /// return a valid, renderable image — exactly what a target app sees on
+    /// Cmd+V. This proves the data promise resolves end-to-end.
+    func testDataProvider_readObjectsResolvesToRenderableImage() {
+        let pb = makePasteboard()
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        let entry = makeImageEntry(data: makePNGData(width: 50, height: 40), uti: "public.png")
+        _ = writer.write(from: entry)
+
+        let objects = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage]
+        XCTAssertEqual(objects?.count, 1,
+                       "Exactly one NSImage must be resolved through the data promise")
+        guard let image = objects?.first else {
+            XCTFail("readObjects must resolve a valid NSImage via the provider")
+            return
+        }
+        XCTAssertFalse(image.tiffRepresentation?.isEmpty ?? true,
+                       "Resolved image must produce non-empty TIFF bytes")
+    }
+
+    /// The provider must be strongly retained across the write. If the
+    /// writer released it, a subsequent lazy read would fail. This test
+    /// writes an image, forces the writer to release the promise (simulating
+    /// a fresh write), and confirms a new write produces a fresh promise.
+    func testWriter_releasesPreviousPromiseOnNewWrite() {
+        let pb = makePasteboard()
+        let writer = PasteboardWriter(pasteboard: pb)
+
+        _ = writer.write(from: makeImageEntry(data: makePNGData(width: 8, height: 8), uti: "public.png"))
+        let firstPromise = writer.retainedImagePromiseForTesting
+        XCTAssertNotNil(firstPromise)
+
+        // A second image write must replace (not accumulate) the retained promise.
+        _ = writer.write(from: makeImageEntry(data: makePNGData(width: 10, height: 10), uti: "public.png"))
+        let secondPromise = writer.retainedImagePromiseForTesting
+        XCTAssertNotNil(secondPromise)
+        // The promise must be a fresh instance, not the stale one.
+        XCTAssertFalse(firstPromise === secondPromise,
+                       "A new image write must replace the previously retained promise")
+    }
 }
