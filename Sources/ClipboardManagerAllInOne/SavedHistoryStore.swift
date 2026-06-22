@@ -425,8 +425,11 @@ final class SavedHistoryStore: ObservableObject {
                 || (entry.sourceDisplayName?.lowercased().contains(lower) ?? false)
                 || (entry.urlString?.lowercased().contains(lower) ?? false)
                 || (entry.fileURLString?.lowercased().contains(lower) ?? false)
-                // Phase 14: PDF entries match "pdf" and blob kind/UTI
-                || (entry.kind == .pdf && "pdf".contains(lower))
+                // Phase 14: PDF entries match the "pdf" keyword (prefix or contained).
+                // NOTE: the previous `"pdf".contains(lower)` was inverted — it matched
+                // every PDF for any query that is a substring of "pdf" (e.g. "p"),
+                // and never matched a real "pdf" search inside a longer query.
+                || (entry.kind == .pdf && lower.contains("pdf"))
                 || (entry.blobKindRaw?.lowercased().contains(lower) ?? false)
                 || (entry.blobUTI?.lowercased().contains(lower) ?? false)
         }
