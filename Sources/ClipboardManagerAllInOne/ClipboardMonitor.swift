@@ -72,6 +72,14 @@ final class ClipboardMonitor {
         lastCaptureHash = entry?.contentHash
     }
 
+    #if DEBUG
+    /// **Phase 3 — Strict Capture Protocol audit.** Records the result of the
+    /// last capture-cycle changeCount tripwire so tests can assert that the
+    /// capture path did not mutate the pasteboard. Production builds omit this
+    /// entirely; the tripwire itself is DEBUG-only.
+    private(set) var lastCaptureWriteAudit: CaptureWriteAudit?
+    #endif
+
     /// Clears the dedup hash (e.g. on session clear / Clear All Data).
     func clearMostRecentForDedup() {
         lastCaptureHash = nil
@@ -146,6 +154,19 @@ final class ClipboardMonitor {
 
         guard currentCount != lastChangeCount else { return }
 
+        // ⚠️ FORENSIC INSTRUMENTATION (Phase 1).
+        // Snapshot the pasteboard the INSTANT a change is detected and BEFORE
+        // this app reads/captures anything. This captures "what the source app
+        // (e.g. Chrome) actually put on the pasteboard" — the ground-truth
+        // pre-processing state. DEBUG-gated so it never runs in release; read
+        // paths only, so it cannot itself be the write we are hunting.
+        #if DEBUG
+        PasteboardForensicLogger.snapshot(
+            phase: .preCapture,
+            changeCount: currentCount
+        )
+        #endif
+
         // Update before any early returns so we don't keep re-triggering
         lastChangeCount = currentCount
 
@@ -212,7 +233,24 @@ final class ClipboardMonitor {
             return
         }
 
-        // Phase 9: capture priority is URL > file URL > plain text with URL detection
+        // ⚠️ STRICT CAPTURE PROTOCOL — Phase 3 tripwire.
+        //
+        // The capture path MUST be read-only. The only legitimate write to the
+        // pasteboard happens during a user-initiated Paste (Cmd+V), routed
+        // through PasteController → PasteboardWriter. If anything inside
+        // `readEntry(...)` / `onCapture(...)` mutates the pasteboard, that is
+        // exactly the "Secondary Overwrite" Heisenbug: the browser's image
+        // payload gets clobbered by our own capture logic.
+        //
+        // We snapshot changeCount before the read and assert it is identical
+        // afterward. A changeCount delta here is a hard failure in DEBUG — it
+        // names the bug at the moment it happens instead of letting it manifest
+        // downstream as "the target app received plain text". The recorded
+        // `lastCaptureWriteAudit` lets tests assert the tripwire behavior in
+        // isolation.
+        let changeCountBeforeRead = accessController.currentChangeCount
+
+        // Phase 9: capture priority is URL > file Url > plain text with URL detection
         let entry = readEntry(source: source, markers: markers)
         guard let entry else { return }
 
@@ -225,7 +263,86 @@ final class ClipboardMonitor {
 
         lastCaptureHash = entry.contentHash
         onCapture?(entry)
+
+        // ⚠️ STRICT CAPTURE PROTOCOL — Phase 3 tripwire (post-read half).
+        //
+        // After the entire capture pipeline (read + onCapture store) has run,
+        // the pasteboard changeCount MUST be identical to what it was before.
+        // Any delta means a capture-path component mutated the pasteboard — the
+        // Secondary Overwrite. Record the audit for tests; in DEBUG, assert
+        // loudly so the sabotage is named at its source.
+        let changeCountAfterRead = accessController.currentChangeCount
+        let captureWasReadOnly = (changeCountAfterRead == changeCountBeforeRead)
+        #if DEBUG
+        lastCaptureWriteAudit = CaptureWriteAudit(
+            changeCountBefore: changeCountBeforeRead,
+            changeCountAfter: changeCountAfterRead,
+            wasReadOnly: captureWasReadOnly,
+            phase: "readAndCapture"
+        )
+        if !captureWasReadOnly {
+            // The tripwire fired. Dump the state of the pasteboard now so the
+            // console shows exactly what the capture path left behind, and emit
+            // a loudly-visible, structured VIOLATION log. We do NOT call
+            // `assertionFailure` here so the recorded audit remains inspectable
+            // by the test suite (a fatal assertion would terminate the process
+            // before the test could read `lastCaptureWriteAudit`). The
+            // executable guard is `testTripwire_detectsSecondaryWriteInCapturePath`.
+            PasteboardForensicLogger.snapshot(
+                phase: .postCapture,
+                changeCount: changeCountAfterRead
+            )
+            print("""
+
+            ⛔ —————————————————————————————————————————————————————————————————
+            ⛔ STRICT CAPTURE PROTOCOL VIOLATION (Secondary Overwrite detected)
+            ⛔ The pasteboard changeCount changed during capture:
+            ⛔     before=\(changeCountBeforeRead)  after=\(changeCountAfterRead)
+            ⛔ A capture-path component wrote to the pasteboard. Capture MUST be
+            ⛔ read-only; only PasteController/PasteboardWriter may write, and
+            ⛔ only on a user-initiated paste (Cmd+V).
+            ⛔ —————————————————————————————————————————————————————————————————
+            """)
+        }
+        #endif
+
+        // ⚠️ FORENSIC INSTRUMENTATION (Phase 1).
+        // Snapshot the pasteboard AFTER the capture pipeline has finished.
+        // Capture is read-only by contract (see PasteboardForensicLogger), so
+        // this snapshot should be IDENTICAL to the pre-capture one. If it is
+        // NOT identical, the diff is the "Secondary Overwrite" smoking gun —
+        // some code path mutated the pasteboard during a phase that must be
+        // strictly read-only. DEBUG-gated.
+        #if DEBUG
+        PasteboardForensicLogger.snapshot(
+            phase: .postCapture,
+            changeCount: lastChangeCount
+        )
+        #endif
     }
+
+    #if DEBUG
+    /// **Strict Capture Protocol — test seam.**
+    ///
+    /// Drives one full capture cycle SYNCHRONOUSLY: a poll (which arms the
+    /// pending source/markers and the debounce) immediately followed by the
+    /// debounced `readAndCapture()`. This exists ONLY so tests can exercise
+    /// the real poll→capture flow — including the Phase 3 changeCount
+    /// tripwire — without depending on `Timer`/runloop scheduling, which is
+    /// unreliable inside XCTest. Production never calls this; the live app
+    /// always goes through the `Timer`-driven `poll()`.
+    ///
+    /// Call this AFTER seeding the pasteboard with a change the monitor has
+    /// not yet seen (so `currentChangeCount != lastChangeCount`).
+    func driveOneCaptureCycleForTesting() {
+        poll()
+        // If poll armed the debounce, fire the capture immediately instead of
+        // waiting for the scheduled timer.
+        if pendingSource != nil {
+            readAndCapture()
+        }
+    }
+    #endif
 
     /// Read a ClipboardEntry from the pasteboard.
     ///
@@ -383,3 +500,31 @@ final class ClipboardMonitor {
         !suppressedChangeCounts.isEmpty
     }
 }
+
+// MARK: - CaptureWriteAudit (Strict Capture Protocol)
+
+/// **Phase 3 — Strict Capture Protocol audit record.**
+///
+/// Captures the result of the changeCount tripwire that brackets every
+/// capture cycle in `ClipboardMonitor.readAndCapture`. If `wasReadOnly` is
+/// false, a capture-path component mutated the pasteboard — the exact
+/// "Secondary Overwrite" this audit hunts. Kept DEBUG-only so production
+/// builds pay zero cost; tests read it to assert the capture path never
+/// writes.
+#if DEBUG
+struct CaptureWriteAudit: Equatable {
+    /// The pasteboard `changeCount` recorded immediately before the capture
+    /// read sequence began.
+    let changeCountBefore: Int
+    /// The pasteboard `changeCount` recorded after the capture read sequence
+    /// and the `onCapture` store callback completed.
+    let changeCountAfter: Int
+    /// `true` iff `changeCountAfter == changeCountBefore`. A `false` value is
+    /// a Strict Capture Protocol violation — a write happened during a phase
+    /// that must be read-only.
+    let wasReadOnly: Bool
+    /// Human-readable label of the lifecycle phase that was audited (e.g.
+    /// `"readAndCapture"`).
+    let phase: String
+}
+#endif
