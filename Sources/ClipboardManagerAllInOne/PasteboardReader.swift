@@ -58,15 +58,41 @@ final class PasteboardReader {
             || types.contains(NSPasteboard.PasteboardType(rawValue: "public.html"))
     }
 
+    /// Known image UTIs this reader can capture, in priority order
+    /// (highest fidelity first).
+    static let knownImageUTIs: [String] = [
+        "public.tiff", "public.png", "public.jpeg", "public.jpg"
+    ]
+
     /// Check whether the pasteboard currently has known image data.
     /// Detects TIFF, PNG, and JPEG types only.
     /// Does NOT detect PDF, GIF, HEIC, BMP, or unknown UTIs.
+    ///
+    /// **Browser image extraction fix.** Browsers (Safari/Chrome) often emit
+    /// a *multi-item* pasteboard when copying an image: the source URL or a
+    /// stripped path string (e.g. "/imgres") lands in `pasteboardItems[0]`
+    /// while the actual image bytes land in `pasteboardItems[1]`. The root
+    /// `pasteboard.types` aggregate reliably advertises types across items,
+    /// but to be bulletproof we also scan every `NSPasteboardItem` directly.
+    /// This keeps image detection accurate even on pasteboards where the
+    /// root type list is incomplete or lazy.
     func hasImageType() -> Bool {
-        let types = Set(pasteboard.types?.map(\.rawValue) ?? [])
-        return types.contains("public.tiff")
-            || types.contains("public.png")
-            || types.contains("public.jpeg")
-            || types.contains("public.jpg")
+        // Primary: the aggregate root type list (fast and usually complete).
+        let rootTypes = Set(pasteboard.types?.map(\.rawValue) ?? [])
+        if Self.knownImageUTIs.contains(where: { rootTypes.contains($0) }) {
+            return true
+        }
+
+        // Fallback: scan every pasteboard item. Catches multi-item browser
+        // pasteboards whose image type lives on a non-first item and is not
+        // surfaced in the root aggregate.
+        for item in pasteboard.pasteboardItems ?? [] {
+            let itemTypes = Set(item.types.map { $0.rawValue })
+            if Self.knownImageUTIs.contains(where: { itemTypes.contains($0) }) {
+                return true
+            }
+        }
+        return false
     }
 
     /// Check whether the pasteboard currently has known PDF data.
@@ -161,36 +187,83 @@ final class PasteboardReader {
     /// Checks known image types in priority order: TIFF > PNG > JPEG.
     /// Returns nil if no known image data is available.
     /// Does NOT read PDF, GIF, HEIC, BMP, or unknown types.
+    ///
+    /// **Browser image extraction fix.** This method is now bulletproof
+    /// against the two WebKit pasteboard quirks that caused the "/imgres"
+    /// regression:
+    ///
+    /// 1. **Multi-item pasteboards.** When copying an image from a browser,
+    ///    Safari/Chrome split the payload across `NSPasteboardItem`s: the
+    ///    source URL / stripped path string lands in item 0 while the image
+    ///    bytes land in item 1. We now iterate *all* `pasteboardItems` (not
+    ///    just the root) so the image is never missed because it lives on a
+    ///    later item.
+    ///
+    /// 2. **Promised / lazy data.** Browsers frequently vend image bytes via
+    ///    `NSPasteboardItemDataProvider` promises. A naive
+    ///    `pasteboard.data(forType:)` returns `nil` without triggering the
+    ///    promise. The ultimate escape hatch is `NSImage(pasteboard:)`, which
+    ///    routes through Cocoa's full reading pipeline (including promise
+    ///    resolution). If raw `Data` extraction fails across all items, we
+    ///    instantiate an `NSImage` from the pasteboard and materialize its
+    ///    TIFF representation as the captured payload. If native macOS can
+    ///    paste the image, this path will produce it.
     func readImageData() -> ImageReadResult? {
-        let types = pasteboard.types ?? []
-
-        // Priority: TIFF, PNG, JPEG
-        let imageTypes: [(NSPasteboard.PasteboardType, String)] = [
-            (.tiff, "public.tiff"),
-            (.png, "public.png"),
-            (NSPasteboard.PasteboardType(rawValue: "public.jpeg"), "public.jpeg"),
-            (NSPasteboard.PasteboardType(rawValue: "public.jpg"), "public.jpg"),
-        ]
-
-        for (pbType, uti) in imageTypes {
-            if let data = pasteboard.data(forType: pbType), !data.isEmpty {
-                return ImageReadResult(data: data, uti: uti, pasteboardType: pbType.rawValue)
+        // ---- Stage 1: iterate ALL pasteboard items in priority order. ----
+        // For each known image UTI (TIFF > PNG > JPEG), scan every item and
+        // return the first non-empty payload. This handles multi-item browser
+        // pasteboards where the image lives on a non-first item.
+        let items = pasteboard.pasteboardItems ?? []
+        for uti in Self.knownImageUTIs {
+            let pbType = NSPasteboard.PasteboardType(rawValue: uti)
+            // Iterate items: the image bytes may live on any item, not just
+            // the first. Return the first item that actually yields data.
+            for item in items {
+                if let data = item.data(forType: pbType), !data.isEmpty {
+                    return ImageReadResult(data: data, uti: uti, pasteboardType: uti)
+                }
             }
         }
 
-        // Also check using raw value strings for TIFF/PNG in case the
-        // NSPasteboard.PasteboardType constant doesn't match exactly.
-        let rawTypes = Set(types.map(\.rawValue))
-        if rawTypes.contains("public.tiff") {
-            let pbType = NSPasteboard.PasteboardType(rawValue: "public.tiff")
+        // Legacy single-shot root reads retained as a belt-and-suspenders
+        // path: some pasteboards report types on the root aggregate that are
+        // not exposed through `pasteboardItems` (e.g. synthesized by the OS).
+        for uti in Self.knownImageUTIs {
+            let pbType = NSPasteboard.PasteboardType(rawValue: uti)
             if let data = pasteboard.data(forType: pbType), !data.isEmpty {
-                return ImageReadResult(data: data, uti: "public.tiff", pasteboardType: "public.tiff")
+                return ImageReadResult(data: data, uti: uti, pasteboardType: uti)
             }
         }
-        if rawTypes.contains("public.png") {
-            let pbType = NSPasteboard.PasteboardType(rawValue: "public.png")
-            if let data = pasteboard.data(forType: pbType), !data.isEmpty {
-                return ImageReadResult(data: data, uti: "public.png", pasteboardType: "public.png")
+
+        // ---- Stage 2: NSImage(pasteboard:) promise-resolution fallback. ----
+        // If raw `Data` extraction failed entirely, the image is almost
+        // certainly a promised/lazy value. `NSImage(pasteboard:)` runs
+        // Cocoa's complete reading pipeline — it triggers data providers,
+        // resolves promises, and accepts any image-conformant UTI. If macOS
+        // can paste this image, this initializer will instantiate it.
+        // We then materialize the TIFF representation as the payload.
+        if let image = NSImage(pasteboard: pasteboard), image.isValid {
+            // Prefer a clean TIFF representation; fall back to bitmap rep
+            // PNG/TIFF data if tiffRepresentation is unavailable.
+            if let tiff = image.tiffRepresentation, !tiff.isEmpty {
+                return ImageReadResult(
+                    data: tiff,
+                    uti: "public.tiff",
+                    pasteboardType: "public.tiff"
+                )
+            }
+            // Last resort: walk the image's representations for any encodable
+            // bitmap rep and re-encode it as TIFF.
+            for rep in image.representations {
+                if let bmp = rep as? NSBitmapImageRep,
+                   let tiff = bmp.representation(using: .tiff, properties: [:]),
+                   !tiff.isEmpty {
+                    return ImageReadResult(
+                        data: tiff,
+                        uti: "public.tiff",
+                        pasteboardType: "public.tiff"
+                    )
+                }
             }
         }
 
