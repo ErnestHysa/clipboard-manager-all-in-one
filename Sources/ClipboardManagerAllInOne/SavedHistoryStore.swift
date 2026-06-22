@@ -414,26 +414,21 @@ final class SavedHistoryStore: ObservableObject {
     /// Case-insensitive search over plainText, previewText, source app name,
     /// URL string, file URL string, and kind-specific fields.
     /// Empty or whitespace-only query returns all saved entries (newest saved first).
+    ///
+    /// Phase 18A: filtering is delegated to the centralized `SearchService`
+    /// (via `SearchPredicate`), which is shared with `SavedHistoryView` and
+    /// the Quick Switcher. The kind-keyword predicate (e.g. "pdf" -> PDF
+    /// entries) lives in the table-driven `SearchService.kindKeywords`, so it
+    /// can no longer diverge between the store and the view — the root cause
+    /// of the inverted-predicate PDF bug that previously existed in two places.
     func search(_ query: String) throws -> [SavedHistoryEntry] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return try fetchAll() }
-
-        let lower = trimmed.lowercased()
-        return try fetchAll().filter { entry in
-            entry.plainText.lowercased().contains(lower)
-                || entry.previewText.lowercased().contains(lower)
-                || (entry.sourceDisplayName?.lowercased().contains(lower) ?? false)
-                || (entry.urlString?.lowercased().contains(lower) ?? false)
-                || (entry.fileURLString?.lowercased().contains(lower) ?? false)
-                // Phase 14: PDF entries match the "pdf" keyword (prefix or contained).
-                // NOTE: the previous `"pdf".contains(lower)` was inverted — it matched
-                // every PDF for any query that is a substring of "pdf" (e.g. "p"),
-                // and never matched a real "pdf" search inside a longer query.
-                || (entry.kind == .pdf && lower.contains("pdf"))
-                || (entry.blobKindRaw?.lowercased().contains(lower) ?? false)
-                || (entry.blobUTI?.lowercased().contains(lower) ?? false)
-        }
+        let all = try fetchAll()
+        return searchService.filter(entries: all, query: query)
     }
+
+    /// The shared search service. Held as a value; `SearchService` is a
+    /// stateless struct, so there is no need to inject it per call.
+    private let searchService = SearchService()
 
     func isSaved(contentHash: String) -> Bool {
         guard isAvailable else { return false }
