@@ -173,13 +173,38 @@ final class PasteboardWriter {
         return pasteboard.changeCount
     }
 
-    /// Write an image entry to the pasteboard.
+    /// Write an image entry to the pasteboard using an **image-first** strategy.
     ///
-    /// For session entries: writes the original image data from the stored
-    /// ImageClipboardPayload in the representation.
+    /// **Pasteback Contract (pasteback-protocol fix):**
     ///
-    /// Also writes a plain text fallback "[Image]" so that target apps that
-    /// don't accept images still get something useful.
+    /// The macOS Pasteboard is a "Data Promise" system. When the destination
+    /// app receives a paste operation, it inspects the declared types and picks
+    /// the most preferred representation it understands. Critically, if both an
+    /// image type AND `public.utf8-plain-text` are declared on the same item,
+    /// *most* target apps (Slack, Notes, Pages, Mail) resolve the text type
+    /// before the image type. The previous implementation wrote a `[Image]`
+    /// text fallback alongside the image bytes — so pasteback into those apps
+    /// silently dropped the image and pasted the inert label instead of the
+    /// bytes the user expected.
+    ///
+    /// The fix honors three guarantees:
+    ///
+    /// 1. **Type Ordering — image-exclusive declaration.** We declare ONLY
+    ///    image UTIs in a single `declareTypes` call. `public.utf8-plain-text`
+    ///    is never added to the same item, so no target app can collapse the
+    ///    payload down to the text representation.
+    /// 2. **Explicit Data Buffer.** We write `NSImage.tiffRepresentation`
+    ///    (the universal macOS image interchange format) directly as the
+    ///    primary buffer, with the native UTI (PNG/JPEG) as a secondary
+    ///    representation for fidelity. The image is the *only* payload.
+    /// 3. **Graceful failure.** If `tiffRepresentation` is nil (corrupt or
+    ///    unreadable source data), we fall back to the `[Image]` text label
+    ///    rather than silently dropping the entry — but only in that error
+    ///    path, never as a companion to real image bytes.
+    ///
+    /// The net effect: target apps always receive binary image data they can
+    /// render, and the stale browser `/imgres` text or the `[Image]` label can
+    /// never bleed through as the primary pasteable payload.
     func writeImage(from entry: ClipboardEntry) -> Int? {
         // Extract image data from the payload stored in the representation
         guard let primaryItem = entry.items.first else { return nil }
@@ -201,7 +226,21 @@ final class PasteboardWriter {
         }.first
 
         guard let payload = imagePayload, !payload.originalData.isEmpty else {
-            // Fall back to plain text "[Image]" if no image data found
+            // No image data at all — fall back to the inert "[Image]" label.
+            return writeImageFallbackText(from: entry)
+        }
+
+        // Decode the captured bytes into an NSImage so we can produce the
+        // universal TIFF representation. If the source data is corrupt or
+        // unreadable, we cannot satisfy the image-promise contract — fall
+        // back to the text label rather than writing empty/invalid image
+        // bytes to the pasteboard.
+        guard let image = NSImage(data: payload.originalData),
+              let tiffData = image.tiffRepresentation,
+              !tiffData.isEmpty else {
+            #if DEBUG
+            print("[PasteboardWriter] Image data present but tiffRepresentation was nil — using text fallback")
+            #endif
             return writeImageFallbackText(from: entry)
         }
 
@@ -214,28 +253,45 @@ final class PasteboardWriter {
         // path. clearContents() guarantees a clean slate.
         pasteboard.clearContents()
 
-        // Write the image using appropriate pasteboard type
-        let imageUTI = payload.preferredUTI
-        let pbType = NSPasteboard.PasteboardType(rawValue: imageUTI)
-        pasteboard.setData(payload.originalData, forType: pbType)
+        // --- Image-first declaration ---
+        //
+        // declareTypes establishes the canonical type ordering for the whole
+        // pasteboard. We declare ONLY image UTIs here — never
+        // `public.utf8-plain-text`. This is the single most important line of
+        // the pasteback-protocol fix: with text excluded from the declaration,
+        // Slack/Notes/Pages cannot collapse the payload down to a string and
+        // are forced to read the image bytes.
+        //
+        // TIFF is declared first because it is the universal macOS image
+        // interchange format that every image-aware app understands. If the
+        // native UTI differs (PNG/JPEG), it is appended as a secondary type
+        // to preserve fidelity for apps that prefer the original encoding.
+        let nativeUTI = payload.preferredUTI
+        let nativeType = NSPasteboard.PasteboardType(rawValue: nativeUTI)
 
-        // Always write TIFF as a universal fallback (max compatibility).
-        // NSImage can produce TIFF from any supported image format,
-        // and TIFF is the universal image interchange format on macOS.
-        if imageUTI != "public.tiff",
-           let image = NSImage(data: payload.originalData),
-           let tiffData = image.tiffRepresentation {
-            pasteboard.setData(tiffData, forType: .tiff)
+        var declaredTypes: [NSPasteboard.PasteboardType] = [.tiff]
+        if nativeUTI != "public.tiff" {
+            declaredTypes.append(nativeType)
         }
 
-        // Plain text fallback: "[Image]" or "[Image — 800×600]"
-        let textFallback: String
-        if let dimStr = payload.dimensionsString {
-            textFallback = "[Image — \(dimStr)]"
-        } else {
-            textFallback = "[Image]"
+        pasteboard.declareTypes(declaredTypes, owner: nil)
+
+        // Primary buffer: TIFF (universal). This is the representation that
+        // NSImage-aware target apps read back when they receive the paste.
+        pasteboard.setData(tiffData, forType: .tiff)
+
+        // Secondary buffer: native encoding (PNG/JPEG) for fidelity. Apps
+        // that prefer the original encoding can read this instead. We only
+        // write it when it differs from the TIFF we already wrote.
+        if nativeUTI != "public.tiff" {
+            pasteboard.setData(payload.originalData, forType: nativeType)
         }
-        pasteboard.setString(textFallback, forType: .string)
+
+        // NOTE: intentionally NO `setString(_:forType: .string)` call here.
+        // Adding a text fallback in the same pasteboard session is exactly
+        // the bug that caused pasteback to render as "/imgres" or "[Image]"
+        // in Slack/Notes — target apps prefer text over image when both are
+        // declared. Image entries are image-exclusive.
 
         return pasteboard.changeCount
     }
