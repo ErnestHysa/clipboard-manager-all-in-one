@@ -173,9 +173,8 @@ Sources/ClipboardManagerAllInOne/   App source (Swift)
 Tests/ClipboardManagerAllInOneTests/ XCTest suite
 Resources/                           Info.plist, Entitlements.plist
 Scripts/                             build / QA / release tooling
-Release/                             release notes + manifest (artifacts gitignored)
-Docs/                                design docs + internal project notebook
-QA/                                  test plans, results, triage rules
+Release/                             release tooling + manifest (artifacts gitignored)
+Docs/                                internal project notebook
 ARCHITECTURE.md                      deep technical reference
 TESTING.md                           test strategy & conventions
 ```
