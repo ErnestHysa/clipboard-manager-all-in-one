@@ -137,16 +137,27 @@ final class SavedHistoryStore: ObservableObject {
 
     // MARK: - Save
 
-    /// Persist a session entry. If a saved record with the same contentHash
-    /// already exists, no duplicate is created and the existing record is
-    /// returned. The caller is responsible for marking the session row's
-    /// `savedEntryID`.
+    /// Persist a session entry.
+    ///
+    /// **Phase 19 — Historical deduplication.** If a saved record with the
+    /// same `contentHash` already exists, no duplicate is created. Instead the
+    /// existing record is *bumped*: its `savedAt` is refreshed to now and its
+    /// `capturedAt` is updated from the new entry, so a re-saved item floats
+    /// to the top of the newest-saved-first list instead of looking stale. The
+    /// record keeps its UUID and blob references — no blob is rewritten, no
+    /// thumbnail is regenerated, and `savedCount` is unchanged. The caller is
+    /// responsible for marking the session row's `savedEntryID`.
     @discardableResult
     func save(_ entry: ClipboardEntry) throws -> SavedHistoryEntry {
         guard let context else { throw SavedHistoryError.persistenceUnavailable }
 
-        // Duplicate check by contentHash
+        // Duplicate check by contentHash — bump the existing record's
+        // timestamps rather than creating a second row.
         if let existing = try fetchByContentHash(entry.contentHash) {
+            existing.savedAt = Date()
+            existing.capturedAt = entry.capturedAt
+            try context.save()
+            // savedCount is unchanged (no insert/delete); no refresh needed.
             return existing
         }
 
