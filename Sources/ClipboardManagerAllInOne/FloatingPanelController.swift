@@ -24,6 +24,20 @@ extension Notification.Name {
     static let quickSwitcherCmdSPressed = Notification.Name("QuickSwitcherCmdSPressed")
 }
 
+/// Posted by `QuickSwitcherView` (via `SavedHistorySearchIntent`, Phase 18C)
+/// when the user escalates the current query into Saved History — either by
+/// clicking the tappable "Search Saved History" row in the empty state, or by
+/// pressing `Cmd+Return` while the Quick Switcher holds a non-blank query.
+///
+/// `FloatingPanelController` observes this for the panel's lifetime, reads
+/// `userInfo["query"]`, and routes to `AppCoordinator.showSavedHistory(query:)`
+/// — the existing path that brings the Saved History window to the front and
+/// pre-seeds its search bar with the query.
+extension Notification.Name {
+    static let quickSwitcherRequestSavedHistory =
+        Notification.Name("QuickSwitcherRequestSavedHistory")
+}
+
 /// Manages the Quick Switcher floating panel.
 ///
 /// Creates an NSPanel hosting SwiftUI, positions it near the cursor, clamped
@@ -37,6 +51,17 @@ final class FloatingPanelController {
     private var panel: NSPanel?
     private var hostingController: NSHostingController<QuickSwitcherView>?
     private var closeWorkItem: DispatchWorkItem?
+
+    /// Observer token for `.quickSwitcherRequestSavedHistory` (Phase 18C).
+    /// Registered in `init`, removed in `deinit` so the token cannot outlive
+    /// the controller even if the panel is never explicitly torn down.
+    ///
+    /// `nonisolated(unsafe)` because `NSObjectProtocol` is not `Sendable` and
+    /// `deinit` on a `@MainActor` class is `nonisolated`. The token is only
+    /// ever written on the main actor (in `init`/`observeSavedHistorySearchIntent`)
+    /// and read once in `deinit`; by the time `deinit` runs no other reference
+    /// exists, so the access is race-free.
+    nonisolated(unsafe) private var savedHistorySearchObserver: NSObjectProtocol?
 
     /// Local NSEvent monitor that intercepts Escape and Cmd+S while the panel
     /// is key. Installed in `showPanel`, removed in `hidePanel`.
@@ -77,6 +102,38 @@ final class FloatingPanelController {
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
+        observeSavedHistorySearchIntent()
+    }
+
+    deinit {
+        // `deinit` is nonisolated on a @MainActor class, so we cannot touch
+        // the property after reading it. Capture the token into a local first,
+        // then remove — the standard NotificationCenter teardown pattern.
+        if let observer = savedHistorySearchObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// Register the observer that routes a `SavedHistorySearchIntent` (posted
+    /// by the hosted view) into the coordinator's `showSavedHistory(query:)`.
+    /// This is the cross-window handoff: the Quick Switcher yields focus
+    /// (`hidePanel`) and the Saved History window comes front with the query
+    /// pre-seeded into its search bar (the existing `showSavedHistory` path).
+    private func observeSavedHistorySearchIntent() {
+        savedHistorySearchObserver = NotificationCenter.default.addObserver(
+            forName: .quickSwitcherRequestSavedHistory,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let query = (notification.userInfo?["query"] as? String) ?? ""
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Yield the Quick Switcher so the Saved History window gets
+                // focus cleanly, then bring Saved History front + pre-seed.
+                self.hidePanel()
+                self.coordinator?.showSavedHistory(query: query)
+            }
+        }
     }
 
     // MARK: - Show / Hide
@@ -231,9 +288,6 @@ final class FloatingPanelController {
             },
             onDeleteFromSession: { [weak coordinator] entry in
                 coordinator?.deleteEntryFromSession(entry)
-            },
-            onSearchSaved: { [weak self] query in
-                self?.coordinator?.showSavedHistory(query: query)
             }
         )
 
