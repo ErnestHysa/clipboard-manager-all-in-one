@@ -15,6 +15,11 @@ final class SessionHistoryStore: ObservableObject {
 
     let limit: Int
 
+    /// Lazily-built inverted index over `entries` (Phase 18C). Invalidated at
+    /// the tail of every mutation via `invalidateIndex()`, rebuilt on the next
+    /// `search(_:)`. See `SearchIndex`.
+    private let searchIndex = SearchIndex()
+
     init(limit: Int = 100) {
         self.limit = max(limit, 10)
     }
@@ -30,6 +35,7 @@ final class SessionHistoryStore: ObservableObject {
             let overflow = entries.count - limit
             entries.removeLast(overflow)
         }
+        invalidateIndex()
     }
 
     // MARK: - Remove
@@ -37,16 +43,19 @@ final class SessionHistoryStore: ObservableObject {
     func remove(at index: Int) {
         guard entries.indices.contains(index) else { return }
         entries.remove(at: index)
+        invalidateIndex()
     }
 
     func removeEntry(id: UUID) {
         entries.removeAll { $0.id == id }
+        invalidateIndex()
     }
 
     // MARK: - Clear
 
     func clear() {
         entries.removeAll()
+        invalidateIndex()
     }
 
     // MARK: - Saved State (Phase 6)
@@ -57,6 +66,7 @@ final class SessionHistoryStore: ObservableObject {
         for i in entries.indices where entries[i].contentHash == contentHash {
             entries[i].savedEntryID = savedEntryID
         }
+        invalidateIndex()
     }
 
     /// Clear the saved marker from session rows matching `contentHash`.
@@ -65,6 +75,7 @@ final class SessionHistoryStore: ObservableObject {
         for i in entries.indices where entries[i].contentHash == contentHash {
             entries[i].savedEntryID = nil
         }
+        invalidateIndex()
     }
 
     /// Clear the saved marker from session rows whose `savedEntryID` matches.
@@ -73,6 +84,7 @@ final class SessionHistoryStore: ObservableObject {
         for i in entries.indices where entries[i].savedEntryID == savedEntryID {
             entries[i].savedEntryID = nil
         }
+        invalidateIndex()
     }
 
     /// Clear the saved marker from ALL session rows, regardless of contentHash.
@@ -81,6 +93,7 @@ final class SessionHistoryStore: ObservableObject {
         for i in entries.indices {
             entries[i].savedEntryID = nil
         }
+        invalidateIndex()
     }
 
     /// Reconcile session saved markers against the saved store after launch.
@@ -94,6 +107,7 @@ final class SessionHistoryStore: ObservableObject {
                 entries[i].savedEntryID = saved.id
             }
         }
+        invalidateIndex()
     }
 
     /// Clear saved markers from session rows whose persistent record no longer
@@ -108,6 +122,7 @@ final class SessionHistoryStore: ObservableObject {
                 entries[i].savedEntryID = nil
             }
         }
+        invalidateIndex()
     }
 
     /// Full reconciliation: mark rows whose content is saved, and clear
@@ -130,5 +145,25 @@ final class SessionHistoryStore: ObservableObject {
 
     func entry(id: UUID) -> ClipboardEntry? {
         entries.first { $0.id == id }
+    }
+
+    // MARK: - Search (Phase 18C)
+
+    /// Fast in-memory search over the session via the lazily-built inverted
+    /// index. Replaces the per-keystroke linear scan the Quick Switcher used
+    /// to perform. Semantics are identical to `SearchService.filter` over the
+    /// same entries — the index narrows to candidates, then the shared
+    /// `SearchPredicate` confirms each — so the two surfaces cannot diverge.
+    /// See `SearchIndex`.
+    func search(query: String) -> [ClipboardEntry] {
+        searchIndex.search(query: query)
+    }
+
+    /// Push the current `entries` into the index and mark it for a lazy
+    /// rebuild. Called at the tail of every mutation. Cheap when the corpus
+    /// is unchanged (the index's `update` short-circuits on identity-equal
+    /// input), so calling it unconditionally is safe.
+    private func invalidateIndex() {
+        searchIndex.update(entries)
     }
 }

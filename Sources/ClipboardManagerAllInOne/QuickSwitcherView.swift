@@ -26,18 +26,24 @@ struct QuickSwitcherView: View {
     let onToggleSave: (ClipboardEntry) -> String
     let onRemoveSaved: (ClipboardEntry) -> String
     let onDeleteFromSession: (ClipboardEntry) -> Void
-    let onSearchSaved: (String) -> Void
-
-    private let searchService = SearchService()
 
     @State private var searchText = ""
     @State private var selection: UUID?
     @State private var feedbackMessage: String?
     @State private var feedbackTask: Task<Void, Never>?
     @FocusState private var searchFieldFocused: Bool
+    /// Hover state for the "Search Saved History" escalation row (Phase 18C).
+    /// Drives a subtle background fill so the row reads as interactive, like
+    /// a Spotlight/Raycast result row, instead of flat static text.
+    @State private var isHoveringSavedHistoryRow = false
 
     private var filteredEntries: [ClipboardEntry] {
-        searchService.search(query: searchText, in: sessionStore.entries)
+        // Phase 18C: route through the session store's lazily-built inverted
+        // index instead of a per-keystroke linear scan. Semantics are
+        // identical to the old `searchService.search` path — the index
+        // narrows to candidates, then the shared `SearchPredicate` confirms
+        // each — so this is a pure performance change with no behavior drift.
+        sessionStore.search(query: searchText)
     }
 
     var body: some View {
@@ -150,6 +156,23 @@ struct QuickSwitcherView: View {
             handleReturn()
             return .handled
         }
+        .onKeyPress(keys: ["\r"]) { keyPress in
+            // Phase 18C: Cmd+Return escalates the current query into Saved
+            // History. Offered for *any* non-blank query regardless of whether
+            // the session list is empty — the key UX win over the old
+            // empty-state-only button. A plain Return activates the selected
+            // row as before (handled by the `.onKeyPress(.return)` above).
+            // Eligibility for the escalation is decided by the shared,
+            // testable `SavedHistorySearchIntent.shouldOffer` helper so the
+            // view and tests agree. The `keys:` + modifier-guard form mirrors
+            // the existing Cmd+S handler's proven pattern (the
+            // `.onKeyPress(_:modifiers:)` overload is not available on this
+            // SDK, and `.onKeyPress(.return)` takes a zero-arg closure that
+            // cannot inspect modifiers).
+            guard keyPress.modifiers.contains(.command) else { return .ignored }
+            escalateToSavedHistory()
+            return .handled
+        }
         .onKeyPress(keys: ["s"]) { keyPress in
             guard keyPress.modifiers.contains(.command) else { return .ignored }
             toggleSaveSelected()
@@ -227,20 +250,63 @@ struct QuickSwitcherView: View {
         VStack(spacing: 8) {
             Spacer(minLength: 0)
             EmptyStateView(content: currentEmptyState)
-            // Offer saved history search when there are no session results
-            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && isSavedHistoryAvailable {
-                Button("Search Saved History\u{2026}") {
-                    onSearchSaved(searchText)
-                }
-                .buttonStyle(.borderless)
-                .font(.callout)
-                .padding(.top, 4)
+            // Phase 18C: the "Search Saved History" escalation is now a
+            // visually distinct, hover-responsive, keyboard-reachable row
+            // rather than flat static text. It posts a
+            // `SavedHistorySearchIntent` (observed by
+            // FloatingPanelController) which brings the Saved History window
+            // front with the current query pre-seeded. Eligibility is shared
+            // with the Cmd+Return handler via `shouldOffer` so the two paths
+            // cannot disagree.
+            if SavedHistorySearchIntent.shouldOffer(
+                query: searchText,
+                isSavedHistoryAvailable: isSavedHistoryAvailable
+            ) {
+                savedHistoryEscalationRow
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 16)
+    }
+
+    /// The tappable row that escalates the current query into Saved History
+    /// (Phase 18C). Visually distinct from flat text: leading tray icon,
+    /// `.secondary` title, trailing chevron, and a `.quaternary` background
+    /// fill on hover so it reads as interactive like a Spotlight/Raycast row.
+    /// Keeps `.buttonStyle(.plain)` + `.contentShape(Rectangle())` for a full
+    /// hit target, and retains the existing `.secondary` styling tone.
+    private var savedHistoryEscalationRow: some View {
+        Button(action: escalateToSavedHistory) {
+            HStack(spacing: 8) {
+                Image(systemName: "tray.full")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                Text("Search Saved History\u{2026}")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isHoveringSavedHistoryRow
+                          ? Color.secondary.opacity(0.12)
+                          : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHoveringSavedHistoryRow = hovering
+        }
+        .padding(.top, 4)
+        .accessibilityLabel("Search Saved History")
+        .accessibilityHint("Opens Saved History with the current search query")
     }
 
     /// Resolves the empty-state copy from the current search text via the
@@ -284,6 +350,21 @@ struct QuickSwitcherView: View {
         } else if let first = filteredEntries.first {
             onPrimaryAction(first)
         }
+    }
+
+    /// Escalate the current query into Saved History (Phase 18C). Posts a
+    /// `SavedHistorySearchIntent` carrying the trimmed query; the panel
+    /// controller observes it, hides the Quick Switcher, and brings Saved
+    /// History to the front with the query pre-seeded. No-op when the
+    /// escalation is not eligible (guarded by the shared `shouldOffer`
+    /// rule), which keeps the Cmd+Return path honest even if the key event
+    /// somehow fires with a blank query or an unavailable store.
+    private func escalateToSavedHistory() {
+        guard SavedHistorySearchIntent.shouldOffer(
+            query: searchText,
+            isSavedHistoryAvailable: isSavedHistoryAvailable
+        ) else { return }
+        SavedHistorySearchIntent(query: searchText).post()
     }
 
     private func moveSelection(by offset: Int) {

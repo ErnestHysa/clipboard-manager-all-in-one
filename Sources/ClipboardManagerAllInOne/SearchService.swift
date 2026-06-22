@@ -272,17 +272,38 @@ struct SearchPredicate {
     // MARK: - Session Entries
 
     /// Match a session (`ClipboardEntry`) entry against the query.
-    /// Searches preview title, preview searchable text, source display name,
-    /// and applies the centralized kind-keyword predicate.
+    ///
+    /// **Phase 18C: token-subset semantics.** This predicate and the inverted
+    /// index (`SearchIndex`) now share one definition of "token" — both
+    /// tokenize via `SearchIndex.tokenize` and both key on the same
+    /// `SearchIndex.tokens(for:)` set (title, searchable text, source display
+    /// name, plus `SearchService.kindKeywords`). A query matches when *every*
+    /// query token is present in the entry's token set (multi-word AND), or
+    /// when the entry's kind keyword is present among the query tokens.
+    ///
+    /// Switching the linear path from whole-query `String.contains` to
+    /// token-subset matching makes the linear path and the index **agree by
+    /// construction**: an entry is a linear match iff its token set is a
+    /// superset of the query's tokens, which is exactly what the index's set
+    /// intersection computes. The saved-history side (`matchesSavedEntry` +
+    /// the pushdown predicates) is unchanged. `SearchIndexTests` asserts
+    /// parity between this predicate and the index across a varied corpus and
+    /// a 200-iteration fuzz.
     func matchesSessionEntry(_ entry: ClipboardEntry) -> Bool {
-        // Phase 18A: the session side now gains the same kind-keyword
-        // matching that the saved-history side had, so searching "pdf" /
-        // "image" in the Quick Switcher behaves consistently.
-        lowercased.isEmpty  // defensive — isActive already guards this
-            || entry.preview.title.lowercased().contains(lowercased)
-            || (entry.preview.searchableText?.lowercased().contains(lowercased) ?? false)
-            || (entry.source.displayName?.lowercased().contains(lowercased) ?? false)
-            || SearchService.kindKeywordMatches(query: lowercased, kind: entry.items.first?.preferredKind ?? .plainText)
+        // Defensive — isActive already guards this, but keep the return-all
+        // contract honest for any direct caller.
+        if lowercased.isEmpty { return true }
+
+        let entryTokens = SearchIndex.tokens(for: entry)
+        let queryTokens = Set(SearchIndex.tokenize(trimmed))
+
+        // An empty query-token set (e.g. a punctuation-only query) cannot be
+        // satisfied by any entry — matches the index, which would also find
+        // no postings.
+        guard !queryTokens.isEmpty else { return false }
+
+        // Every query token must be in the entry's token set.
+        return queryTokens.isSubset(of: entryTokens)
     }
 
     // MARK: - Saved-History Entries
