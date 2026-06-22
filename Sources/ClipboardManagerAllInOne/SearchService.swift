@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// The single, authoritative search entry point for the app.
 ///
@@ -21,11 +22,18 @@ import Foundation
 /// predicate (e.g. "pdf" -> PDF entries) is a data-driven table, so adding a
 /// new kind is a one-line table change with no predicate logic to copy.
 ///
-/// This is Phase 18A (centralization) only: behavior is unchanged except that
-/// the view-layer filter now matches the store-layer filter (the URL/file-URL
-/// drift is repaired). Fetch-limit decoupling, predicate pushdown, and the
-/// optional token index are deferred to later sub-phases — see
-/// `Docs/Phase-18-Search-Hardening-Design.md`.
+/// Phase 18B adds **predicate pushdown**. `savedHistoryPredicate(for:)`
+/// compiles the query into a native SwiftData `Predicate<SavedHistoryEntry>`
+/// that `SavedHistoryStore.search` attaches to its `FetchDescriptor`, so
+/// SQLite filters rows *before* they are materialized. This eliminates the
+/// `fetchAll` 500-row cap from the search path: the database returns only
+/// matching rows, so the cap is no longer reachable through search. The
+/// text-matching operator is `localizedStandardContains` — Apple's
+/// locale-aware, case/diacritic-insensitive predicate (macOS 13+) — which is
+/// the same semantics the old in-memory `lowercased().contains` approximated.
+/// The kind-keyword clause is pushed down as a `kindRaw IN (...)` column
+/// predicate driven by the *same* shared `kindKeywords` table, so the two
+/// search surfaces still cannot diverge.
 struct SearchService {
 
     // MARK: - Public Entry Points
@@ -56,6 +64,138 @@ struct SearchService {
         }
     }
 
+    // MARK: - Predicate Pushdown (Phase 18B)
+
+    /// Build a native SwiftData predicate that filters `SavedHistoryEntry`
+    /// rows at the SQLite layer. Returns an empty array for a
+    /// blank/whitespace-only query, in which case the caller should fetch
+    /// unfiltered (return-all behavior — matching `filter(entries:query:)`).
+    ///
+    /// This is the pushdown counterpart of `SearchPredicate.matchesSavedEntry`.
+    /// The two must stay in lockstep: `SearchPredicateTests` asserts parity
+    /// between the pushed-down fetch and the in-memory filter over the same
+    /// corpus, so a drift between them fails the build.
+    ///
+    /// The field set is deliberately identical to
+    /// `SearchPredicate.matchesSavedEntry` — same seven text columns plus the
+    /// kind-keyword clause — so a drift between the two surfaces fails
+    /// `SearchPredicateTests`. `localizedStandardContains` is Apple's
+    /// recommended locale-aware, case- and diacritic-insensitive operator
+    /// (macOS 13+); it is the closest `#Predicate`-compilable analogue to the
+    /// `lowercased().contains` the in-memory path uses, and it is strictly
+    /// more forgiving (diacritic-insensitive), so the parity test treats the
+    /// in-memory result as the floor.
+    ///
+    /// **Compile-time constraint.** The SwiftData `#Predicate` macro expands
+    /// to a single Foundation `PredicateExpression`, and the Swift
+    /// type-checker gives up on OR chains of more than a few disjuncts
+    /// ("unable to type-check this expression in reasonable time"). `Predicate`
+    /// values also cannot be combined with `||` at the value level. So the
+    /// full 8-way OR is split into three macro-expanded halves — each well
+    /// under the checker's budget — whose **union** is the exact logical OR
+    /// `matchesSavedEntry` computes. `SavedHistoryStore.search` fetches each
+    /// half and unions the results; SQLite still does all the filtering (no
+    /// row is materialized just to be discarded in memory). See
+    /// `searchPredicates(for:)`.
+    func savedHistoryPredicate(for query: String) -> [Predicate<SavedHistoryEntry>] {
+        return searchPredicates(for: query).predicates
+    }
+
+    /// The list of pushed-down predicates that, unioned, implement the full
+    /// saved-history search. Exposed so the store can fetch each and so tests
+    /// can assert on the parts independently. `isActive` is false (and
+    /// `predicates` empty) ⇔ blank query (return-all behavior).
+    ///
+    /// **Why the kind clause is split out.** The in-memory path expresses the
+    /// kind-keyword match as `kindKeywords[…].contains { q.contains($0) }`
+    /// resolved against each entry's `kind`. The pushdown equivalent is a
+    /// `kindRaw IN (...)` membership test. But SwiftData's SQL generator
+    /// rejects an `IN` whose left-hand side is nil-coalesced
+    /// (`kindRaw ?? "" IN {...}` → "unimplemented SQL generation … bad LHS"),
+    /// and `kindRaw` is optional, so the membership form is not pushdown-safe.
+    /// Instead we emit one **equality** predicate per matching kind
+    /// (`kindRaw == "pdf"`), which is pushdown-safe, and OR it into the kind
+    /// sub-predicate. The number of matching kinds is bounded by the (small,
+    /// fixed) `kindKeywords` table, so this stays well within the
+    /// type-checker's disjunct budget.
+    func searchPredicates(for query: String) -> (predicates: [Predicate<SavedHistoryEntry>], isActive: Bool) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ([], false) }
+
+        // Which kindRaw values does this query's keyword mention imply? Driven
+        // by the same shared table as the in-memory path, so the two cannot
+        // disagree about what "pdf" / "image" / ... means.
+        let matchingKindRawValues = Self.kindRawValuesReferenced(by: trimmed.lowercased())
+
+        let q = trimmed
+        // Part 1: the two non-optional text columns plus source name.
+        let textPart1 = #Predicate<SavedHistoryEntry> { entry in
+            entry.plainText.localizedStandardContains(q)
+                || entry.previewText.localizedStandardContains(q)
+                || (entry.sourceDisplayName?.localizedStandardContains(q) ?? false)
+        }
+        // Part 2: the URL / file-URL columns.
+        let textPart2 = #Predicate<SavedHistoryEntry> { entry in
+            (entry.urlString?.localizedStandardContains(q) ?? false)
+                || (entry.fileURLString?.localizedStandardContains(q) ?? false)
+        }
+        // Part 3: the blob columns. (The kind clause is emitted separately as
+        // equality predicates in `kindPredicates(for:)` because the membership
+        // form is not pushdown-safe — see the method doc above.)
+        let blobPart = #Predicate<SavedHistoryEntry> { entry in
+            (entry.blobKindRaw?.localizedStandardContains(q) ?? false)
+                || (entry.blobUTI?.localizedStandardContains(q) ?? false)
+        }
+
+        var predicates: [Predicate<SavedHistoryEntry>] = [textPart1, textPart2, blobPart]
+        predicates.append(contentsOf: Self.kindPredicates(for: matchingKindRawValues))
+        return (predicates, true)
+    }
+
+    /// One pushdown-safe equality predicate per matching kindRaw value
+    /// (`kindRaw == "pdf"`). Returns `[]` when no kind keyword is referenced.
+    /// See `searchPredicates(for:)` for why this replaces the `IN` form.
+    ///
+    /// The kind raw value is captured into a local constant and bound into each
+    /// `#Predicate` as a plain `String` (not as an enum-case key path), which
+    /// is the form SwiftData's SQL generator accepts. A `switch` over the
+    /// fixed `ClipboardKind` cases keeps each predicate a single-disjunct
+    /// literal the macro type-checks trivially.
+    static func kindPredicates(for kindRawValues: [String]) -> [Predicate<SavedHistoryEntry>] {
+        var result: [Predicate<SavedHistoryEntry>] = []
+        for raw in kindRawValues {
+            switch raw {
+            case ClipboardKind.plainText.rawValue:
+                let v = ClipboardKind.plainText.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.url.rawValue:
+                let v = ClipboardKind.url.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.fileReference.rawValue:
+                let v = ClipboardKind.fileReference.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.richText.rawValue:
+                let v = ClipboardKind.richText.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.html.rawValue:
+                let v = ClipboardKind.html.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.image.rawValue:
+                let v = ClipboardKind.image.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            case ClipboardKind.pdf.rawValue:
+                let v = ClipboardKind.pdf.rawValue
+                result.append(#Predicate<SavedHistoryEntry> { entry in entry.kindRaw == v })
+            default:
+                // Unknown kind raw value — no equality predicate can be
+                // emitted for it at compile time, so skip. (All current kinds
+                // are covered above; this just future-proofs the switch.)
+                continue
+            }
+        }
+        return result
+    }
+
     // MARK: - Kind-Keyword Mapping (table-driven)
 
     /// Keywords a user might type to filter by kind, all lowercased.
@@ -83,6 +223,21 @@ struct SearchService {
     static func kindKeywordMatches(query lowercasedQuery: String, kind: ClipboardKind) -> Bool {
         guard let keywords = kindKeywords[kind] else { return false }
         return keywords.contains { lowercasedQuery.contains($0) }
+    }
+
+    /// The set of `SavedHistoryEntry.kindRaw` values whose kind keyword is
+    /// referenced by `lowercasedQuery`. Used to build the pushed-down kind
+    /// clause of `savedHistoryPredicate` (an `IN (...)` over `kindRaw`).
+    ///
+    /// This is the pushdown twin of `kindKeywordMatches(query:kind:)`: instead
+    /// of answering "does this one kind match?", it answers "which kinds
+    /// match?" so the result can be baked into a single SQL `IN` expression.
+    /// Both consult the same `kindKeywords` table, so they cannot disagree.
+    static func kindRawValuesReferenced(by lowercasedQuery: String) -> [String] {
+        kindKeywords.compactMap { (kind, keywords) -> String? in
+            guard keywords.contains(where: { lowercasedQuery.contains($0) }) else { return nil }
+            return kind.rawValue
+        }
     }
 }
 

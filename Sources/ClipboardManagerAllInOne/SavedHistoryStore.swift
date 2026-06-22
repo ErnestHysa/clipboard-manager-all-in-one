@@ -397,9 +397,13 @@ final class SavedHistoryStore: ObservableObject {
         return (textLike, image, pdf)
     }
 
-    /// Maximum number of saved entries to load into memory in a single fetch.
-    /// Caps memory usage for users with large saved histories while remaining
-    /// far above any realistic manual-save count.
+    /// Maximum number of saved entries to load into memory in a single bulk
+    /// fetch. Caps memory usage for the dashboard/list refresh and the blob
+    /// integrity audit. **Phase 18B:** this cap no longer applies to `search`
+    /// — search uses its own uncapped `FetchDescriptor` so SQLite filters
+    /// before materializing rows (see `search(_:)`). `fetchAll` retains the
+    /// cap because it is a *bulk* operation that must enumerate the whole list
+    /// for display, not a filtered query.
     static let maxFetchLimit = 500
 
     func fetchAll() throws -> [SavedHistoryEntry] {
@@ -415,15 +419,62 @@ final class SavedHistoryStore: ObservableObject {
     /// URL string, file URL string, and kind-specific fields.
     /// Empty or whitespace-only query returns all saved entries (newest saved first).
     ///
-    /// Phase 18A: filtering is delegated to the centralized `SearchService`
-    /// (via `SearchPredicate`), which is shared with `SavedHistoryView` and
-    /// the Quick Switcher. The kind-keyword predicate (e.g. "pdf" -> PDF
-    /// entries) lives in the table-driven `SearchService.kindKeywords`, so it
-    /// can no longer diverge between the store and the view — the root cause
-    /// of the inverted-predicate PDF bug that previously existed in two places.
+    /// **Phase 18B — predicate pushdown.** The query is compiled to native
+    /// SwiftData `Predicate<SavedHistoryEntry>` values by `SearchService` and
+    /// attached to the `FetchDescriptor`, so SQLite filters rows *before* they
+    /// are materialized. Search no longer goes through `fetchAll()`, so the
+    /// `maxFetchLimit` (500) cap is no longer reachable from the search path:
+    /// the database returns only matching rows, however many there are. This
+    /// is the correctness fix for users with >500 saved items — previously a
+    /// search silently returned at most 500 results even when more matched.
+    ///
+    /// Because the `#Predicate` macro cannot express the full 8-way OR in a
+    /// single type-checkable expression (see `SearchService.searchPredicates`),
+    /// the predicate is split into three sub-predicates whose union is the
+    /// logical OR. We fetch each and union by id, preserving the
+    /// newest-saved-first sort. Each sub-fetch is a full pushdown — no row is
+    /// loaded into memory just to be discarded by a Swift filter.
+    ///
+    /// The kind-keyword predicate (e.g. "pdf" -> PDF entries) is pushed down
+    /// as a `kindRaw IN (...)` column test driven by the shared
+    /// `SearchService.kindKeywords` table, so it cannot diverge from the
+    /// in-memory `SearchPredicate` path that `SavedHistoryView` and the Quick
+    /// Switcher use.
     func search(_ query: String) throws -> [SavedHistoryEntry] {
-        let all = try fetchAll()
-        return searchService.filter(entries: all, query: query)
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+
+        let parts = searchService.searchPredicates(for: query)
+        guard parts.isActive else {
+            // Blank/whitespace query → return-all. This still goes through the
+            // uncapped search path (sorted, no 500 limit) so an empty search
+            // behaves identically to a populated one.
+            var descriptor = FetchDescriptor<SavedHistoryEntry>(
+                sortBy: [SortDescriptor(\.savedAt, order: .reverse)]
+            )
+            descriptor.fetchLimit = 0 // 0 == unbounded in SwiftData
+            return try context.fetch(descriptor)
+        }
+
+        // Fetch each sub-predicate and union by id, preserving newest-first.
+        // A row matching more than one sub-predicate is deduped.
+        var seen = Set<UUID>()
+        var results: [SavedHistoryEntry] = []
+        for predicate in parts.predicates {
+            var descriptor = FetchDescriptor<SavedHistoryEntry>(
+                predicate: predicate,
+                sortBy: [SortDescriptor(\.savedAt, order: .reverse)]
+            )
+            descriptor.fetchLimit = 0 // 0 == unbounded: return every match
+            for entry in try context.fetch(descriptor) where !seen.contains(entry.id) {
+                seen.insert(entry.id)
+                results.append(entry)
+            }
+        }
+        // Re-sort the union so newest-saved-first is guaranteed across the
+        // merged result set (each sub-fetch is already sorted, but a merge of
+        // sorted lists is not itself sorted).
+        results.sort { $0.savedAt > $1.savedAt }
+        return results
     }
 
     /// The shared search service. Held as a value; `SearchService` is a
@@ -469,6 +520,29 @@ final class SavedHistoryStore: ObservableObject {
         let descriptor = FetchDescriptor<SavedHistoryEntry>()
         savedCount = (try? context.fetchCount(descriptor)) ?? 0
     }
+
+    // MARK: - Testing Support
+
+    #if DEBUG
+    /// Insert a pre-built `SavedHistoryEntry` directly into the context.
+    ///
+    /// Production saves go through `save(_:)`, which extracts fields from a
+    /// `ClipboardEntry`'s representations — but that path cannot populate
+    /// arbitrary optional columns (urlString, fileURLString, blobUTI, …) with
+    /// exact values, which the Phase 18B field-level pushdown tests need in
+    /// order to assert that each column reaches SQLite. This internal helper
+    /// bypasses representation extraction and persists the entry as-built.
+    ///
+    /// Internal (not private) and DEBUG-gated so release builds exclude it;
+    /// `@testable import` makes it visible to the test target.
+    @discardableResult
+    func insertForTesting(_ entry: SavedHistoryEntry) throws {
+        guard let context else { throw SavedHistoryError.persistenceUnavailable }
+        context.insert(entry)
+        try context.save()
+        refreshCount()
+    }
+    #endif
 }
 
 // MARK: - Errors

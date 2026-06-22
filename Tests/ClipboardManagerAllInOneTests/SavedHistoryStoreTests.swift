@@ -260,6 +260,8 @@ final class SavedHistoryStoreTests: XCTestCase {
     // MARK: - Fetch Limit (Performance Hardening)
 
     /// fetchAll() respects maxFetchLimit when the store exceeds the cap.
+    /// fetchAll is the *bulk* path (dashboard/list refresh) and keeps its
+    /// memory cap; search is decoupled (Phase 18B) and has its own test.
     func testFetchAllRespectsLimit() throws {
         let limit = SavedHistoryStore.maxFetchLimit
         for i in 0..<(limit + 10) {
@@ -274,15 +276,33 @@ final class SavedHistoryStoreTests: XCTestCase {
         XCTAssertEqual(all.count, limit, "fetchAll must cap at maxFetchLimit")
     }
 
-    /// search() inherits the fetchAll limit.
-    func testSearchRespectsLimit() throws {
+    /// Phase 18B: search() is no longer capped by maxFetchLimit. It uses its
+    /// own uncapped FetchDescriptor so SQLite returns every matching row.
+    /// Previously search inherited the 500 cap and silently dropped results
+    /// for users with >500 saved items — the exact brittleness Phase 18B
+    /// removes via predicate pushdown.
+    func testSearchIsNotCappedByFetchLimit() throws {
         let limit = SavedHistoryStore.maxFetchLimit
-        for i in 0..<(limit + 5) {
+        // Insert 10 more than the cap, ALL matching a shared query prefix.
+        for i in 0..<(limit + 10) {
             _ = try store.save(makeEntry(text: "common-prefix-\(i)"))
         }
 
         let results = try store.search("common-prefix")
-        XCTAssertEqual(results.count, limit, "search must cap at maxFetchLimit")
+        XCTAssertEqual(results.count, limit + 10,
+                       "search must return ALL matches, not cap at maxFetchLimit (Phase 18B pushdown)")
+    }
+
+    /// Phase 18B: search() without a query (return-all path) is also uncapped.
+    func testSearchEmptyQueryIsNotCappedByFetchLimit() throws {
+        let limit = SavedHistoryStore.maxFetchLimit
+        for i in 0..<(limit + 5) {
+            _ = try store.save(makeEntry(text: "entry-\(i)"))
+        }
+
+        let results = try store.search("")
+        XCTAssertEqual(results.count, limit + 5,
+                       "search('') must return all entries, not cap at maxFetchLimit")
     }
 
     // MARK: - Helpers
