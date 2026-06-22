@@ -49,8 +49,11 @@ final class Phase14Tests: XCTestCase {
         }
     }
 
-    /// URL beats PDF in capture priority.
-    func test_url_beats_pdf() {
+    /// PDF beats URL in capture priority.
+    /// Part of the image-capture-priority fix: binary payloads (image/PDF)
+    /// outrank text-like types (URL/RTF/HTML/plaintext) so that a copied
+    /// asset is captured as its real representation, not a stripped URL.
+    func test_pdf_beats_url() {
         let pdfData = generateTestPDFData()
 
         let candidate = ClipboardCapturePlanner.chooseCandidate(
@@ -60,10 +63,10 @@ final class Phase14Tests: XCTestCase {
             plainText: nil
         )
 
-        if case .url(let urlStr) = candidate {
-            XCTAssertTrue(urlStr.contains("example.com"))
+        if case .pdf(let data) = candidate {
+            XCTAssertEqual(data.count, pdfData.count)
         } else {
-            XCTFail("Expected .url candidate, got \(candidate)")
+            XCTFail("Expected .pdf candidate, got \(candidate)")
         }
     }
 

@@ -27,9 +27,9 @@ enum ClipboardCaptureCandidate: Equatable {
 /// 1. File reference — when explicit file URL types are present.
 ///    Finder copies of files can include URL-like strings; file references
 ///    outrank URL detection to avoid misclassifying Finder copies as URLs.
-/// 2. URL — pasteboard URL type (explicit URL type takes priority).
-/// 3. Image — when known image data exists and is within the session cap.
-/// 4. PDF — when known PDF data exists and is within the session cap.
+/// 2. Image — when known image data exists and is within the session cap.
+/// 3. PDF — when known PDF data exists and is within the session cap.
+/// 4. URL — pasteboard URL type (explicit URL type).
 /// 5. Rich text / RTF — when RTF data is present and plain text can be extracted.
 /// 6. HTML — when HTML data is present and plain text can be extracted.
 /// 7. Plain text that validates as URL — plain text detected as http(s) URL.
@@ -39,6 +39,16 @@ enum ClipboardCaptureCandidate: Equatable {
 /// Phase 14 note: PDF is placed after image but before formatted text so
 /// that image bytes outrank PDF bytes, but PDF bytes outrank RTF/HTML text
 /// representations. Finder PDF copies remain file references.
+///
+/// Browser capture note (image-capture-priority fix): Image is ranked
+/// **above** URL, RTF, HTML, and plain text. Modern browsers (Safari/Chrome)
+/// place a *mixed payload* on the pasteboard when an image is copied: the
+/// image bytes (TIFF/PNG) arrive alongside `public.url` (the source page
+/// URL), `public.html`, and `public.utf8-plain-text` (often a stripped path
+/// like "/imgres"). Ranking image above these types guarantees the actual
+/// image data is captured rather than the throwaway text representation.
+/// File references remain the sole override — an explicit Finder copy of a
+/// non-image file still resolves to a file reference.
 ///
 /// This is intentionally a pure function with no AppKit or NSPasteboard
 /// dependencies, so it can be unit-tested exhaustively.
@@ -78,21 +88,26 @@ enum ClipboardCapturePlanner {
             return .fileReference(fileURLs)
         }
 
-        // Priority 2: pasteboard URL type
-        if let url, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .url(url)
-        }
-
-        // Priority 3: image if within session cap
+        // Priority 2: image if within session cap.
+        // Image must outrank URL/HTML/plain text: when a browser copies an
+        // image, the pasteboard carries BOTH the image bytes AND a URL/text
+        // representation (e.g. the source page URL or a stripped path like
+        // "/imgres"). Capturing the image here prevents the throwaway text
+        // from winning. (image-capture-priority fix)
         if let imgData = imageData, let uti = imageUTI, !imgData.isEmpty,
            imgData.count <= ImageCaptureLimits.maxSessionImageBytes {
             return .image(data: imgData, uti: uti)
         }
 
-        // Priority 4: PDF if within session cap
+        // Priority 3: PDF if within session cap
         if let pdf = pdfData, !pdf.isEmpty,
            pdf.count <= PDFCaptureLimits.maxSessionPDFBytes {
             return .pdf(data: pdf)
+        }
+
+        // Priority 4: pasteboard URL type
+        if let url, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .url(url)
         }
 
         // Extract plain text for RTF/HTML processing

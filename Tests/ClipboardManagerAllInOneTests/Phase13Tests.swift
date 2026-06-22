@@ -288,7 +288,11 @@ final class Phase13Tests: XCTestCase {
         XCTAssertEqual(urls, ["file:///tmp/foo.txt"])
     }
 
-    func testPlanner_urlBeatsImage() {
+    /// Image beats URL. This is the core of the image-capture-priority fix:
+    /// when a browser copies an image, the pasteboard carries both the image
+    /// bytes (TIFF/PNG) and a `public.url` (the source page URL). Image must
+    /// win so we capture the actual image rather than the throwaway URL.
+    func testPlanner_imageBeatsURL() {
         let candidate = ClipboardCapturePlanner.chooseCandidate(
             fileURLs: nil,
             url: "https://example.com",
@@ -296,11 +300,12 @@ final class Phase13Tests: XCTestCase {
             imageUTI: "public.png",
             plainText: nil
         )
-        guard case .url(let urlStr) = candidate else {
-            XCTFail("Expected url, got \(candidate)")
+        guard case .image(let data, let uti) = candidate else {
+            XCTFail("Expected image to beat url, got \(candidate)")
             return
         }
-        XCTAssertEqual(urlStr, "https://example.com")
+        XCTAssertEqual(data, Data([0x01]))
+        XCTAssertEqual(uti, "public.png")
     }
 
     func testPlanner_imageBeatsRTF() {

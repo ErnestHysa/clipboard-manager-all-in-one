@@ -235,14 +235,18 @@ final class ClipboardMonitor {
     ///
     /// Priority (via ClipboardCapturePlanner):
     /// 1. fileReference if explicit file URLs exist
-    /// 2. url if pasteboard URL type
-    /// 3. image if known image data exists and is within session cap
-    /// 4. pdf if known PDF data exists and is within session cap
+    /// 2. image if known image data exists and is within session cap
+    /// 3. pdf if known PDF data exists and is within session cap
+    /// 4. url if pasteboard URL type
     /// 5. richText if RTF data present with extractable plain text
     /// 6. html if HTML data present with extractable plain text
     /// 7. url if plain text detected as URL
     /// 8. plainText
     /// 9. none
+    ///
+    /// Note: image/pdf outrank url/RTF/HTML/text so that browser image
+    /// copies (mixed payload of image bytes + source URL + text path) are
+    /// captured as images, not as the throwaway text representation.
     private func readEntry(source: ClipboardSource, markers: PasteboardMarkers) -> ClipboardEntry? {
         // Read all available content types without priority filtering
         let fileURLs = accessController.safeReadFileURLs()

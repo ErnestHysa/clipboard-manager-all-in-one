@@ -200,11 +200,18 @@ final class PasteboardWriter {
             return nil
         }.first
 
-        guard let payload = imagePayload else {
+        guard let payload = imagePayload, !payload.originalData.isEmpty else {
             // Fall back to plain text "[Image]" if no image data found
             return writeImageFallbackText(from: entry)
         }
 
+        // Critical (image-capture-priority fix): clearContents() MUST run
+        // before writing any representation. A browser-copied image arrives
+        // on the source pasteboard as a mixed payload (TIFF/PNG + URL +
+        // "/imgres" text). When the user paste-backs our captured image, the
+        // destination must receive ONLY the image bytes — any leftover text
+        // representation would bleed through and paste as the stale text
+        // path. clearContents() guarantees a clean slate.
         pasteboard.clearContents()
 
         // Write the image using appropriate pasteboard type
